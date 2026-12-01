@@ -4,7 +4,7 @@ import useAuth from '../../hooks/useAuth.js'
 import api from '../../services/api.js'
 
 export default function Login() {
-  const { user, loading: sessionLoading, login } = useAuth()
+  const { user, loading: sessionLoading, sessionError, retrySession, login } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const notice = location.state?.notice
@@ -55,6 +55,12 @@ export default function Login() {
           <p className="auth-kicker">Welcome back</p>
           <h1 id="login-title">Sign in to Quilspace</h1>
           <p className="auth-description">Enter your details to continue to your notes.</p>
+          {sessionError && (
+            <div className="form-message error session-message" role="alert">
+              <p>{sessionError}</p>
+              <button className="session-retry" type="button" onClick={retrySession}>Try again</button>
+            </div>
+          )}
           <form onSubmit={handleSubmit} noValidate>
             {notice && <p className="form-message success" role="status">{notice}</p>}
             {error && <p className="form-message error" role="alert">{error}</p>}

@@ -1,6 +1,10 @@
 import bcrypt from 'bcryptjs'
 import mongoose from 'mongoose'
 
+export function isPasswordWithinBcryptLimit(password) {
+  return typeof password === 'string' && Buffer.byteLength(password, 'utf8') <= 72
+}
+
 const userSchema = new mongoose.Schema(
   {
     name: {
@@ -23,7 +27,10 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Password is required.'],
       minlength: [8, 'Password must be at least 8 characters.'],
-      maxlength: [72, 'Password cannot exceed 72 characters.'],
+      validate: {
+        validator: isPasswordWithinBcryptLimit,
+        message: 'Password cannot exceed 72 UTF-8 bytes.',
+      },
       select: false,
     },
   },
@@ -38,7 +45,12 @@ function hidePassword(document, result) {
 
 userSchema.pre('save', async function hashPassword() {
   if (this.isModified('password')) {
-    this.password = await bcrypt.hash(this.password, 12)
+    try {
+      this.password = await bcrypt.hash(this.password, 12)
+    } catch (error) {
+      error.message = `Failed to hash user password: ${error.message}`
+      throw error
+    }
   }
 })
 

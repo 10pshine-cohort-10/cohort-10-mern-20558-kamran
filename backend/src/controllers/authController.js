@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
-import User from '../models/User.js'
+import User, { isPasswordWithinBcryptLimit } from '../models/User.js'
 
 function safeUser(user) {
   return { id: user.id, name: user.name, email: user.email }
@@ -48,6 +48,9 @@ export async function login(req, res, next) {
   if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
     return res.status(400).json({ message: 'Email and password are required.' })
   }
+  if (!isPasswordWithinBcryptLimit(password)) {
+    return res.status(401).json({ message: 'Email or password is incorrect.' })
+  }
 
   try {
     const user = await User.findOne({ email: email.trim().toLowerCase() }).select('+password')
@@ -61,6 +64,6 @@ export async function login(req, res, next) {
   }
 }
 
-export async function currentUser(req, res) {
+export function currentUser(req, res) {
   return res.json({ user: req.user })
 }

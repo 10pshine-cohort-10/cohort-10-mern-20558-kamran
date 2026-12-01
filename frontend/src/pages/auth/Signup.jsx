@@ -4,7 +4,7 @@ import useAuth from '../../hooks/useAuth.js'
 import api from '../../services/api.js'
 
 export default function Signup() {
-  const { user, loading: sessionLoading } = useAuth()
+  const { user, loading: sessionLoading, sessionError, retrySession } = useAuth()
   const navigate = useNavigate()
   const [form, setForm] = useState({ name: '', email: '', password: '', confirmPassword: '' })
   const [error, setError] = useState('')
@@ -56,6 +56,12 @@ export default function Signup() {
           <p className="auth-kicker">Get started</p>
           <h1 id="signup-title">Create your account</h1>
           <p className="auth-description">Set up your Quilspace and keep the things you want to remember close.</p>
+          {sessionError && (
+            <div className="form-message error session-message" role="alert">
+              <p>{sessionError}</p>
+              <button className="session-retry" type="button" onClick={retrySession}>Try again</button>
+            </div>
+          )}
           <form onSubmit={handleSubmit} noValidate>
             {error && <p className="form-message error" role="alert">{error}</p>}
             <label htmlFor="name">Name</label>

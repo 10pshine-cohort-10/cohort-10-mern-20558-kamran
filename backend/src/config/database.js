@@ -5,5 +5,10 @@ export default async function connectDatabase() {
     throw new Error('MONGODB_URI is required')
   }
 
-  await mongoose.connect(process.env.MONGODB_URI)
+  try {
+    await mongoose.connect(process.env.MONGODB_URI)
+  } catch (error) {
+    error.message = `MongoDB connection failed: ${error.message}`
+    throw error
+  }
 }

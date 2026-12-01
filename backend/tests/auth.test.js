@@ -29,11 +29,38 @@ describe('authentication API', function () {
   })
 
   after(async () => {
-    if (mongoose.connection.readyState === 1) {
-      await User.deleteMany({ email })
-      await mongoose.disconnect()
+    const cleanupErrors = []
+
+    try {
+      if (mongoose.connection.readyState === 1) {
+        await User.deleteMany({ email })
+      }
+    } catch (error) {
+      cleanupErrors.push(error)
     }
-    if (server) await new Promise((resolve) => server.close(resolve))
+
+    try {
+      if (mongoose.connection.readyState !== 0) {
+        await mongoose.disconnect()
+      }
+    } catch (error) {
+      cleanupErrors.push(error)
+    }
+
+    try {
+      if (server) {
+        await new Promise((resolve, reject) => {
+          server.close((error) => error ? reject(error) : resolve())
+        })
+      }
+    } catch (error) {
+      cleanupErrors.push(error)
+    }
+
+    if (cleanupErrors.length === 1) throw cleanupErrors[0]
+    if (cleanupErrors.length > 1) {
+      throw new AggregateError(cleanupErrors, 'Authentication test cleanup failed.')
+    }
   })
 
   async function registerAccount() {
@@ -71,6 +98,22 @@ describe('authentication API', function () {
     })
     expect(missing.status).to.equal(400)
     expect(invalid.status).to.equal(400)
+  })
+
+  it('rejects passwords that exceed bcrypt’s 72-byte limit', async () => {
+    const oversizedPassword = 'é'.repeat(37)
+    const registerResponse = await fetch(`${baseUrl}/register`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Test User', email, password: oversizedPassword }),
+    })
+    await registerAccount()
+    const loginResponse = await fetch(`${baseUrl}/login`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password: oversizedPassword }),
+    })
+
+    expect(registerResponse.status).to.equal(400)
+    expect(loginResponse.status).to.equal(401)
   })
 
   it('logs in and returns a token with safe user information', async () => {

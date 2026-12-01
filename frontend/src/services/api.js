@@ -11,7 +11,16 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 && !error.config?.url?.endsWith('/auth/login')) {
+    const authorization = error.config?.headers?.get?.('Authorization')
+      ?? error.config?.headers?.Authorization
+    const currentToken = localStorage.getItem('authToken')
+
+    if (
+      error.response?.status === 401
+      && !error.config?.url?.endsWith('/auth/login')
+      && currentToken
+      && authorization === `Bearer ${currentToken}`
+    ) {
       localStorage.removeItem('authToken')
       window.dispatchEvent(new Event('auth:expired'))
     }
