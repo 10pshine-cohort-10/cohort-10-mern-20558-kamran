@@ -24,3 +24,5 @@ Thumbs.db
 
 # IDE
 .idea/
+.agents/
+skills-lock.json
