@@ -12,17 +12,31 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let active = true
+    let restoringToken = null
     const handleExpiredSession = () => {
       setUser(null)
       setSessionError('')
       setLoading(false)
     }
     window.addEventListener('auth:expired', handleExpiredSession)
+    const handleStorage = (event) => {
+      if (event.key !== 'authToken') return
+      const nextToken = event.newValue
+      if (nextToken === restoringToken) return
+
+      setUser(null)
+      setSessionError('')
+      setLoading(Boolean(nextToken))
+      setRestoreAttempt((attempt) => attempt + 1)
+    }
+    window.addEventListener('storage', handleStorage)
     const token = localStorage.getItem('authToken')
+    restoringToken = token
     if (!token) {
       return () => {
         active = false
         window.removeEventListener('auth:expired', handleExpiredSession)
+        window.removeEventListener('storage', handleStorage)
       }
     }
 
@@ -50,6 +64,7 @@ export function AuthProvider({ children }) {
     return () => {
       active = false
       window.removeEventListener('auth:expired', handleExpiredSession)
+      window.removeEventListener('storage', handleStorage)
     }
   }, [restoreAttempt])
 
