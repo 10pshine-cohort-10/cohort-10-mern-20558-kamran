@@ -575,6 +575,7 @@
 
 .editor-main {
   max-width: 1160px;
+  min-width: 0;
 }
 
 .editor-header {
@@ -948,41 +949,64 @@
   .editor-header {
     align-items: flex-start;
     flex-direction: column;
-    gap: 18px;
-    padding-bottom: 20px;
+    gap: 15px;
+    padding-bottom: 18px;
   }
 
   .editor-header-actions {
+    display: grid;
     width: 100%;
-    justify-content: flex-end;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .editor-header-actions .button {
+    width: 100%;
+    min-width: 0;
+    min-height: 46px;
+    padding: 10px 12px;
   }
 
   .note-editor-form {
-    margin-top: 24px;
+    width: 100%;
+    min-width: 0;
+    margin-top: 18px;
   }
 
   .note-title-input {
     font-size: 25px;
+    padding-bottom: 16px;
   }
 
   .editor-toolbar {
     gap: 7px;
+    max-width: 100%;
+    min-width: 0;
+    flex-wrap: nowrap;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
     padding: 6px;
+    scrollbar-width: thin;
   }
 
   .toolbar-group {
+    flex: 0 0 auto;
     gap: 1px;
   }
 
   .toolbar-group button {
     width: 36px;
     height: 38px;
+    flex: 0 0 36px;
+  }
+
+  .toolbar-divider {
+    flex: 0 0 1px;
   }
 
   .editor-paper {
     min-height: 55vh;
-    padding: 22px 18px 28px;
+    padding: 20px 16px 26px;
   }
 
   .note-editor-content {

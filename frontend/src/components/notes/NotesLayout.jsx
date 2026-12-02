@@ -1,4 +1,4 @@
-import { FileText, LogOut, Plus } from 'lucide-react'
+import { FileText, LogOut, NotebookPen, Plus } from 'lucide-react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import useAuth from '../../hooks/useAuth.js'
 
@@ -25,7 +25,7 @@ export default function NotesLayout({ children }) {
     <div className="notes-app">
       <aside className="notes-sidebar" aria-label="Workspace navigation">
         <NavLink className="notes-brand" to="/dashboard" aria-label="Quilspace notes">
-          <span className="brand-mark" aria-hidden="true">Q</span>
+          <span className="brand-mark" aria-hidden="true"><NotebookPen size={20} strokeWidth={1.8} /></span>
           <span>Quilspace</span>
         </NavLink>
 

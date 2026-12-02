@@ -26,6 +26,7 @@ export default function Dashboard() {
   const [notes, setNotes] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [deleteError, setDeleteError] = useState('')
   const [query, setQuery] = useState('')
   const [noteToDelete, setNoteToDelete] = useState(null)
   const [deleting, setDeleting] = useState(false)
@@ -72,14 +73,15 @@ export default function Dashboard() {
     if (!noteToDelete) return
 
     setDeleting(true)
-    setError('')
+    setDeleteError('')
     try {
       await api.delete(`/notes/${noteToDelete._id}`)
       setNotes((currentNotes) => currentNotes.filter((note) => note._id !== noteToDelete._id))
       setNotice('Note deleted.')
+      setDeleteError('')
       setNoteToDelete(null)
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'This note could not be deleted. Please try again.')
+      setDeleteError(requestError.response?.data?.message || 'This note could not be deleted. Please try again.')
       setNoteToDelete(null)
     } finally {
       setDeleting(false)
@@ -132,6 +134,8 @@ export default function Dashboard() {
 
           {loading && <p className="notes-status" role="status">Loading your notes…</p>}
 
+          {!loading && deleteError && <p className="notes-message" role="alert">{deleteError}</p>}
+
           {!loading && error && (
             <div className="notes-message" role="alert">
               <p>{error}</p>
@@ -176,7 +180,7 @@ export default function Dashboard() {
                       <button
                         className="note-delete-button"
                         type="button"
-                        onClick={() => setNoteToDelete(note)}
+                        onClick={() => { setDeleteError(''); setNoteToDelete(note) }}
                         aria-label={`Delete ${note.title}`}
                       >
                         <Trash2 size={17} strokeWidth={1.8} aria-hidden="true" />

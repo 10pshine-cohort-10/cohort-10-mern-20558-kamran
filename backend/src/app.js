@@ -13,6 +13,10 @@ app.use('/api/auth', authRoutes)
 app.use('/api/notes', noteRoutes)
 
 app.use((error, req, res, next) => {
+  if (error.type === 'entity.too.large') {
+    return res.status(413).json({ message: 'Request body is too large.' })
+  }
+
   if (error.type === 'entity.parse.failed') {
     return res.status(400).json({ message: 'Request body must be valid JSON.' })
   }
