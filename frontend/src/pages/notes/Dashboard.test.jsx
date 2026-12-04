@@ -109,4 +109,36 @@ describe('notes dashboard', () => {
     expect(api.delete).toHaveBeenCalledWith('/notes/note-2')
     expect(screen.getByRole('status')).toHaveTextContent('Note deleted.')
   })
+
+  it('shows a delete error and closes the confirmation dialog after failure', async () => {
+    api.get.mockResolvedValue({
+      data: { notes: [{ _id: 'note-4', title: 'Failed delete', content: '', updatedAt: '2026-02-01' }] },
+    })
+    api.delete.mockRejectedValue({ response: { data: { message: 'Unable to delete this note.' } } })
+
+    renderDashboard()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Failed delete' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete note' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to delete this note.')
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Delete this note?' })).not.toBeInTheDocument())
+    expect(screen.getByText('Failed delete')).toBeInTheDocument()
+  })
+
+  it('removes a note that was already deleted on the server', async () => {
+    api.get.mockResolvedValue({
+      data: { notes: [{ _id: 'note-5', title: 'Already removed', content: '', updatedAt: '2026-02-01' }] },
+    })
+    api.delete.mockRejectedValue({ response: { status: 404, data: { message: 'Note not found.' } } })
+
+    renderDashboard()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Already removed' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete note' }))
+
+    await waitFor(() => expect(screen.queryByText('Already removed')).not.toBeInTheDocument())
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Start with a thought.' })).toBeInTheDocument()
+  })
 })

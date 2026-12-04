@@ -76,6 +76,15 @@ describe('note editor', () => {
     expect(await screen.findByRole('heading', { name: 'Dashboard route' })).toBeInTheDocument()
   })
 
+  it('shows a load error and a link back to the notes', async () => {
+    api.get.mockRejectedValue({ response: { data: { message: 'This note is unavailable.' } } })
+
+    renderEditor('/notes/missing-note/edit')
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('This note is unavailable.')
+    expect(screen.getByRole('link', { name: 'Back to your notes' })).toHaveAttribute('href', '/dashboard')
+  })
+
   it('reports save errors and keeps the editor open', async () => {
     api.post.mockRejectedValue({ response: { data: { message: 'Unable to save this note.' } } })
 

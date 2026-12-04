@@ -1,4 +1,4 @@
-import { createContext, useCallback, useEffect, useState } from 'react'
+import { createContext, useCallback, useEffect, useRef, useState } from 'react'
 import api from '../services/api.js'
 
 const AuthContext = createContext(null)
@@ -9,11 +9,14 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(() => Boolean(localStorage.getItem('authToken')))
   const [sessionError, setSessionError] = useState('')
   const [restoreAttempt, setRestoreAttempt] = useState(0)
+  const lastKnownTokenRef = useRef(localStorage.getItem('authToken'))
 
   useEffect(() => {
     let active = true
-    let restoringToken = null
+    const token = localStorage.getItem('authToken')
+    lastKnownTokenRef.current = token
     const handleExpiredSession = () => {
+      lastKnownTokenRef.current = localStorage.getItem('authToken')
       setUser(null)
       setSessionError('')
       setLoading(false)
@@ -22,16 +25,15 @@ export function AuthProvider({ children }) {
     const handleStorage = (event) => {
       if (event.key !== 'authToken') return
       const nextToken = event.newValue
-      if (nextToken === restoringToken) return
+      if (nextToken === lastKnownTokenRef.current) return
 
+      lastKnownTokenRef.current = nextToken
       setUser(null)
       setSessionError('')
       setLoading(Boolean(nextToken))
       setRestoreAttempt((attempt) => attempt + 1)
     }
     window.addEventListener('storage', handleStorage)
-    const token = localStorage.getItem('authToken')
-    restoringToken = token
     if (!token) {
       return () => {
         active = false
@@ -52,6 +54,7 @@ export function AuthProvider({ children }) {
 
         if (error.response?.status === 401) {
           localStorage.removeItem('authToken')
+          lastKnownTokenRef.current = null
           setUser(null)
           setSessionError('')
         } else {
@@ -70,6 +73,7 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(({ token, user: authenticatedUser }) => {
     localStorage.setItem('authToken', token)
+    lastKnownTokenRef.current = token
     setUser(authenticatedUser)
     setSessionError('')
     setLoading(false)
@@ -77,6 +81,7 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(() => {
     localStorage.removeItem('authToken')
+    lastKnownTokenRef.current = null
     setUser(null)
     setSessionError('')
     setLoading(false)
