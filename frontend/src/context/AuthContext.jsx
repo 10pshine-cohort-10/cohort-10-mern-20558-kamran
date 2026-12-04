@@ -35,6 +35,9 @@ export function AuthProvider({ children }) {
     }
     window.addEventListener('storage', handleStorage)
     if (!token) {
+      // Clear stale restore loading before returning from the no-token branch.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setLoading(false)
       return () => {
         active = false
         window.removeEventListener('auth:expired', handleExpiredSession)
