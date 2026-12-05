@@ -18,9 +18,18 @@ const auth = {
   logout: jest.fn(),
 }
 
+/** @typedef {{ id: string, name: string, email: string }} AuthUserFixture */
+/** @typedef {{ user: AuthUserFixture, logout: import('jest-mock').Mock }} DashboardAuthFixture */
+/** @type {DashboardAuthFixture} */
+const authFixture = auth
+
+/** @type {import('jest-mock').Mocked<typeof api>} */
+const apiMock = jest.mocked(api)
+
+/** @returns {import('@testing-library/react').RenderResult} */
 function renderDashboard() {
   return render(
-    <AuthContext.Provider value={auth}>
+    <AuthContext.Provider value={authFixture}>
       <MemoryRouter initialEntries={['/dashboard']}>
         <Dashboard />
       </MemoryRouter>
@@ -33,9 +42,11 @@ beforeEach(() => {
 })
 
 beforeAll(() => {
+  /** @this {HTMLDialogElement} @returns {void} */
   HTMLDialogElement.prototype.showModal = function showModal() {
     this.setAttribute('open', '')
   }
+  /** @this {HTMLDialogElement} @returns {void} */
   HTMLDialogElement.prototype.close = function close() {
     this.removeAttribute('open')
   }
@@ -43,7 +54,7 @@ beforeAll(() => {
 
 describe('notes dashboard', () => {
   it('shows a loading state while notes are being fetched', () => {
-    api.get.mockReturnValue(new Promise(() => {}))
+    apiMock.get.mockReturnValue(new Promise(() => {}))
 
     renderDashboard()
 
@@ -51,7 +62,7 @@ describe('notes dashboard', () => {
   })
 
   it('shows a helpful empty state when the user has no notes', async () => {
-    api.get.mockResolvedValue({ data: { notes: [] } })
+    apiMock.get.mockResolvedValue({ data: { notes: [] } })
 
     renderDashboard()
 
@@ -60,7 +71,7 @@ describe('notes dashboard', () => {
   })
 
   it('displays fetched notes with a readable content preview and updated date', async () => {
-    api.get.mockResolvedValue({
+    apiMock.get.mockResolvedValue({
       data: {
         notes: [{
           _id: 'note-1',
@@ -81,7 +92,7 @@ describe('notes dashboard', () => {
   })
 
   it('shows an API error and allows retrying the request', async () => {
-    api.get
+    apiMock.get
       .mockRejectedValueOnce({ response: { data: { message: 'Notes service is unavailable.' } } })
       .mockResolvedValueOnce({ data: { notes: [] } })
 
@@ -90,14 +101,14 @@ describe('notes dashboard', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Notes service is unavailable.')
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('heading', { name: 'Start with a thought.' })).toBeInTheDocument()
-    expect(api.get).toHaveBeenCalledTimes(2)
+    expect(apiMock.get).toHaveBeenCalledTimes(2)
   })
 
   it('confirms deletion and removes the note from the list after success', async () => {
-    api.get.mockResolvedValue({
+    apiMock.get.mockResolvedValue({
       data: { notes: [{ _id: 'note-2', title: 'Meeting notes', content: '<p>Decisions</p>', updatedAt: '2026-02-01' }] },
     })
-    api.delete.mockResolvedValue({ data: { message: 'Note deleted successfully.' } })
+    apiMock.delete.mockResolvedValue({ data: { message: 'Note deleted successfully.' } })
 
     renderDashboard()
 
@@ -106,15 +117,15 @@ describe('notes dashboard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete note' }))
 
     await waitFor(() => expect(screen.queryByText('Meeting notes')).not.toBeInTheDocument())
-    expect(api.delete).toHaveBeenCalledWith('/notes/note-2')
+    expect(apiMock.delete).toHaveBeenCalledWith('/notes/note-2')
     expect(screen.getByRole('status')).toHaveTextContent('Note deleted.')
   })
 
   it('shows a delete error and closes the confirmation dialog after failure', async () => {
-    api.get.mockResolvedValue({
+    apiMock.get.mockResolvedValue({
       data: { notes: [{ _id: 'note-4', title: 'Failed delete', content: '', updatedAt: '2026-02-01' }] },
     })
-    api.delete.mockRejectedValue({ response: { data: { message: 'Unable to delete this note.' } } })
+    apiMock.delete.mockRejectedValue({ response: { data: { message: 'Unable to delete this note.' } } })
 
     renderDashboard()
 
@@ -127,10 +138,10 @@ describe('notes dashboard', () => {
   })
 
   it('removes a note that was already deleted on the server', async () => {
-    api.get.mockResolvedValue({
+    apiMock.get.mockResolvedValue({
       data: { notes: [{ _id: 'note-5', title: 'Already removed', content: '', updatedAt: '2026-02-01' }] },
     })
-    api.delete.mockRejectedValue({ response: { status: 404, data: { message: 'Note not found.' } } })
+    apiMock.delete.mockRejectedValue({ response: { status: 404, data: { message: 'Note not found.' } } })
 
     renderDashboard()
 

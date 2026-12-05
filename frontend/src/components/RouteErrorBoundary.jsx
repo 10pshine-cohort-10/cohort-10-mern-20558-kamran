@@ -1,10 +1,28 @@
 import { Component } from 'react'
+import { useLocation } from 'react-router-dom'
 
-export default class RouteErrorBoundary extends Component {
-  state = { hasError: false }
+/** @typedef {{ children: import('react').ReactNode, locationKey: string }} RouteErrorBoundaryProps */
+/** @typedef {{ hasError: boolean }} RouteErrorBoundaryState */
 
+/** @extends {Component<RouteErrorBoundaryProps, RouteErrorBoundaryState>} */
+class RouteErrorBoundaryInstance extends Component {
+  /** @param {RouteErrorBoundaryProps} props */
+  constructor(props) {
+    super(props)
+    /** @type {RouteErrorBoundaryState} */
+    this.state = { hasError: false }
+  }
+
+  /** @returns {RouteErrorBoundaryState} */
   static getDerivedStateFromError() {
     return { hasError: true }
+  }
+
+  /** @param {RouteErrorBoundaryProps} previousProps */
+  componentDidUpdate(previousProps) {
+    if (this.props.locationKey !== previousProps.locationKey && this.state.hasError) {
+      this.setState({ hasError: false })
+    }
   }
 
   render() {
@@ -22,4 +40,10 @@ export default class RouteErrorBoundary extends Component {
 
     return this.props.children
   }
+}
+
+/** @param {{ children: import('react').ReactNode }} props */
+export default function RouteErrorBoundary({ children }) {
+  const location = useLocation()
+  return <RouteErrorBoundaryInstance locationKey={location.key}>{children}</RouteErrorBoundaryInstance>
 }

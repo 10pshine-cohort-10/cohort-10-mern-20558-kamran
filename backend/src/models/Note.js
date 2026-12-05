@@ -11,6 +11,7 @@ const noteSchema = new mongoose.Schema(
     content: {
       type: String,
       default: '',
+      set: (value) => value ?? '',
     },
     user: {
       type: mongoose.Schema.Types.ObjectId,

@@ -5,11 +5,18 @@ import DeleteNoteDialog from '../../components/notes/DeleteNoteDialog.jsx'
 import NotesLayout from '../../components/notes/NotesLayout.jsx'
 import api from '../../services/api.js'
 
+/**
+ * @typedef {{ _id: string, title: string, content: string | null, updatedAt: string }} Note
+ * @typedef {{ data: { notes: Note[] } }} NotesResponse
+ */
+
+/** @param {string | null | undefined} [content] @returns {string} */
 function getContentPreview(content = '') {
-  const parsed = new DOMParser().parseFromString(content, 'text/html')
+  const parsed = new DOMParser().parseFromString(content || '', 'text/html')
   return (parsed.body.textContent || '').replace(/\s+/g, ' ').trim()
 }
 
+/** @param {string} value @returns {string} */
 function formatUpdatedDate(value) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return ''
@@ -23,11 +30,13 @@ function formatUpdatedDate(value) {
 
 export default function Dashboard() {
   const location = useLocation()
+  /** @type {[Note[] | null, import('react').Dispatch<import('react').SetStateAction<Note[] | null>>]} */
   const [notes, setNotes] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [deleteError, setDeleteError] = useState('')
   const [query, setQuery] = useState('')
+  /** @type {[Note | null, import('react').Dispatch<import('react').SetStateAction<Note | null>>]} */
   const [noteToDelete, setNoteToDelete] = useState(null)
   const [deleting, setDeleting] = useState(false)
   const [notice, setNotice] = useState(location.state?.notice || '')
@@ -41,6 +50,7 @@ export default function Dashboard() {
       setError('')
 
       try {
+        /** @type {NotesResponse} */
         const { data } = await api.get('/notes')
         if (active) setNotes(data.notes)
       } catch (requestError) {
@@ -52,7 +62,7 @@ export default function Dashboard() {
       }
     }
 
-    loadNotes()
+    void loadNotes()
     return () => {
       active = false
     }
@@ -69,6 +79,7 @@ export default function Dashboard() {
     ))
   }, [notes, query])
 
+  /** @returns {Promise<void>} */
   async function handleDelete() {
     if (!noteToDelete) return
 

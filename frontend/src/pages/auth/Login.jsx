@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import useAuth from '../../hooks/useAuth.js'
 import api from '../../services/api.js'
+import isValidEmailAddress from '../../utils/isValidEmailAddress.js'
 
 export default function Login() {
   const { user, loading: sessionLoading, sessionError, retrySession, login } = useAuth()
@@ -19,14 +20,15 @@ export default function Login() {
   async function handleSubmit(event) {
     event.preventDefault()
     setError('')
-    if (!email.trim() || !/^\S+@\S+\.\S+$/.test(email.trim()) || !password) {
+    const normalizedEmail = email.trim()
+    if (!isValidEmailAddress(normalizedEmail) || !password) {
       setError('Enter a valid email and your password.')
       return
     }
 
     setSubmitting(true)
     try {
-      const { data } = await api.post('/auth/login', { email: email.trim(), password })
+      const { data } = await api.post('/auth/login', { email: normalizedEmail, password })
       login(data)
       navigate(location.state?.from || '/dashboard', { replace: true })
     } catch (requestError) {

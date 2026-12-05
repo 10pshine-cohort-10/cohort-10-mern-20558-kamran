@@ -1,6 +1,16 @@
 import { useEffect, useRef } from 'react'
 import { AlertTriangle } from 'lucide-react'
 
+/** @typedef {{ _id: string, title: string }} DeletableNote */
+/**
+ * @typedef {object} DeleteNoteDialogProps
+ * @property {DeletableNote | null} note
+ * @property {boolean} deleting
+ * @property {() => void} onCancel
+ * @property {() => void | Promise<void>} onConfirm
+ */
+
+/** @param {DeleteNoteDialogProps} props */
 export default function DeleteNoteDialog({ note, deleting, onCancel, onConfirm }) {
   const dialogRef = useRef(null)
   const previouslyFocusedRef = useRef(null)

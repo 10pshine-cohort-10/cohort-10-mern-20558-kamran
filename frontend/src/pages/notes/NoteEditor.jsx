@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useState } from 'react'
-import { EditorContent, useEditor } from '@tiptap/react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { EditorContent, useEditor, useEditorState } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import {
   Bold,
@@ -14,12 +14,26 @@ import {
   Underline,
   Undo2,
 } from 'lucide-react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import NotesLayout from '../../components/notes/NotesLayout.jsx'
 import api from '../../services/api.js'
 
 const editorExtensions = [StarterKit]
 
+/**
+ * @typedef {{ _id: string, title: string, content: string | null }} Note
+ * @typedef {{ data: { note: Note } }} NoteResponse
+ * @typedef {object} FormatAction
+ * @property {string} label
+ * @property {import('react').ComponentType<{ size?: number, strokeWidth?: number, 'aria-hidden'?: boolean }>} icon
+ * @property {(editor: import('@tiptap/core').Editor) => boolean} [active]
+ * @property {(editor: import('@tiptap/core').Editor) => boolean} [disabled]
+ * @property {(editor: import('@tiptap/core').Editor) => boolean} run
+ * @typedef {{ active: boolean, disabled: boolean }} FormatActionState
+ * @typedef {{ editor: import('@tiptap/core').Editor | null, action: FormatAction, state?: FormatActionState, saving: boolean }} FormatButtonProps
+ */
+
+/** @type {FormatAction[][]} */
 const formatGroups = [
   [
     { label: 'Bold', icon: Bold, active: (editor) => editor.isActive('bold'), run: (editor) => editor.chain().focus().toggleBold().run() },
@@ -39,16 +53,17 @@ const formatGroups = [
   ],
 ]
 
-function FormatButton({ editor, action }) {
+/** @param {FormatButtonProps} props */
+function FormatButton({ editor, action, state, saving }) {
   const Icon = action.icon
 
   return (
     <button
       type="button"
       aria-label={action.label}
-      {...(action.active ? { 'aria-pressed': Boolean(editor && action.active(editor)) } : {})}
+      {...(action.active ? { 'aria-pressed': Boolean(state?.active) } : {})}
       title={action.label}
-      disabled={!editor || Boolean(action.disabled?.(editor))}
+      disabled={!editor || saving || Boolean(state?.disabled)}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => action.run(editor)}
     >
@@ -59,6 +74,7 @@ function FormatButton({ editor, action }) {
 
 export default function NoteEditor() {
   const { id } = useParams()
+  const location = useLocation()
   const navigate = useNavigate()
   const isNewNote = !id
   const [title, setTitle] = useState('')
@@ -66,11 +82,25 @@ export default function NoteEditor() {
   const [loadedNoteId, setLoadedNoteId] = useState(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  /** @type {[Note | null, import('react').Dispatch<import('react').SetStateAction<Note | null>>]} */
   const [note, setNote] = useState(null)
+  const mountedRef = useRef(false)
+  const saveGenerationRef = useRef(0)
+
+  useLayoutEffect(() => {
+    saveGenerationRef.current += 1
+  }, [location.key])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
   const editor = useEditor({
     extensions: editorExtensions,
-    content: '',
+    content: note?.content || '',
     immediatelyRender: false,
     editorProps: {
       attributes: {
@@ -79,31 +109,50 @@ export default function NoteEditor() {
         class: 'note-editor-content',
       },
     },
+  }, [id, note?._id])
+
+  const editorFormattingState = useEditorState({
+    editor,
+    selector: ({ editor: currentEditor }) => currentEditor
+      ? formatGroups.flat().map((action) => ({
+        label: action.label,
+        active: Boolean(action.active?.(currentEditor)),
+        disabled: Boolean(action.disabled?.(currentEditor)),
+      }))
+      : [],
   })
+  const formattingStateByLabel = new Map((editorFormattingState || []).map((state) => [state.label, state]))
+
+  useEffect(() => {
+    editor?.setEditable(!saving)
+  }, [editor, saving])
 
   useEffect(() => {
     if (!id) return undefined
 
     let active = true
 
-    api.get(`/notes/${id}`)
-      .then(({ data }) => {
+    async function loadNote() {
+      try {
+        /** @type {NoteResponse} */
+        const { data } = await api.get(`/notes/${id}`)
         if (!active) return
         setNote(data.note)
         setTitle(data.note.title)
         setError('')
         setLoadedNoteId(id)
-      })
-      .catch((requestError) => {
+      } catch (requestError) {
         if (active) {
           setNote(null)
           setError(requestError.response?.data?.message || 'This note could not be loaded. Please try again.')
           setLoadedNoteId(id)
         }
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false)
-      })
+      }
+    }
+
+    void loadNote()
 
     return () => {
       active = false
@@ -112,10 +161,7 @@ export default function NoteEditor() {
 
   const loadingNote = Boolean(id && (loading || loadedNoteId !== id))
 
-  useEffect(() => {
-    if (editor && note) editor.commands.setContent(note.content || '')
-  }, [editor, note])
-
+  /** @param {import('react').FormEvent<HTMLFormElement>} event @returns {Promise<void>} */
   async function handleSave(event) {
     event.preventDefault()
     setError('')
@@ -132,7 +178,9 @@ export default function NoteEditor() {
     }
 
     setSaving(true)
+    editor?.setEditable(false)
     const content = editor?.getHTML() || ''
+    const saveGeneration = saveGenerationRef.current
 
     try {
       if (isNewNote) {
@@ -141,14 +189,17 @@ export default function NoteEditor() {
         await api.patch(`/notes/${id}`, { title: cleanTitle, content })
       }
 
+      if (!mountedRef.current || saveGenerationRef.current !== saveGeneration) return
       navigate('/dashboard', {
         replace: true,
         state: { notice: isNewNote ? 'Note saved.' : 'Changes saved.' },
       })
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Your note could not be saved. Please try again.')
+      if (mountedRef.current) {
+        setError(requestError.response?.data?.message || 'Your note could not be saved. Please try again.')
+      }
     } finally {
-      setSaving(false)
+      if (mountedRef.current) setSaving(false)
     }
   }
 
@@ -186,6 +237,7 @@ export default function NoteEditor() {
               name="title"
               type="text"
               value={title}
+              disabled={saving}
               onChange={(event) => setTitle(event.target.value)}
               placeholder="Untitled note"
               maxLength={200}
@@ -198,7 +250,15 @@ export default function NoteEditor() {
                 <Fragment key={group[0].label}>
                   {groupIndex > 0 && <span className="toolbar-divider" aria-hidden="true" />}
                   <div className="toolbar-group">
-                    {group.map((action) => <FormatButton key={action.label} editor={editor} action={action} />)}
+                    {group.map((action) => (
+                      <FormatButton
+                        key={action.label}
+                        editor={editor}
+                        action={action}
+                        state={formattingStateByLabel.get(action.label)}
+                        saving={saving}
+                      />
+                    ))}
                   </div>
                 </Fragment>
               ))}

@@ -1,5 +1,11 @@
 import { rateLimit } from 'express-rate-limit'
 
+/**
+ * @param {number} limit
+ * @param {number} windowMs
+ * @param {boolean} [skipSuccessfulRequests=false]
+ * @returns {import('express-rate-limit').RateLimitRequestHandler}
+ */
 function createAuthRateLimit(limit, windowMs, skipSuccessfulRequests = false) {
   return rateLimit({
     windowMs,

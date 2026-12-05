@@ -9,6 +9,7 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(() => Boolean(localStorage.getItem('authToken')))
   const [sessionError, setSessionError] = useState('')
   const [restoreAttempt, setRestoreAttempt] = useState(0)
+  /** @type {import('react').MutableRefObject<string | null>} */
   const lastKnownTokenRef = useRef(localStorage.getItem('authToken'))
 
   useEffect(() => {
@@ -22,6 +23,7 @@ export function AuthProvider({ children }) {
       setLoading(false)
     }
     window.addEventListener('auth:expired', handleExpiredSession)
+    /** @param {StorageEvent} event */
     const handleStorage = (event) => {
       if (event.key !== 'authToken') return
       const nextToken = event.newValue

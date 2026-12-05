@@ -5,6 +5,18 @@ export function isPasswordWithinBcryptLimit(password) {
   return typeof password === 'string' && Buffer.byteLength(password, 'utf8') <= 72
 }
 
+export function isValidEmailAddress(email) {
+  if (typeof email !== 'string' || /\s/.test(email)) return false
+
+  const atIndex = email.indexOf('@')
+  const lastDotIndex = email.lastIndexOf('.')
+
+  return atIndex > 0
+    && atIndex === email.lastIndexOf('@')
+    && lastDotIndex > atIndex + 1
+    && lastDotIndex < email.length - 1
+}
+
 const userSchema = new mongoose.Schema(
   {
     name: {
@@ -21,7 +33,10 @@ const userSchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
       maxlength: [254, 'Email is too long.'],
-      match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Enter a valid email address.'],
+      validate: {
+        validator: isValidEmailAddress,
+        message: 'Enter a valid email address.',
+      },
     },
     password: {
       type: String,
