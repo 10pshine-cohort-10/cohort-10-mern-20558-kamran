@@ -30,7 +30,7 @@ export default function Login() {
     try {
       const { data } = await api.post('/auth/login', { email: normalizedEmail, password })
       login(data)
-      navigate(location.state?.from || '/dashboard', { replace: true })
+      void navigate(location.state?.from || '/dashboard', { replace: true })
     } catch (requestError) {
       setError(requestError.response?.data?.message || 'Unable to sign in. Please try again.')
     } finally {

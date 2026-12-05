@@ -212,7 +212,7 @@ function NoteEditorSession({ routeGenerationRef }) {
       }
 
       if (!isCurrentSave()) return
-      navigate('/dashboard', {
+      void navigate('/dashboard', {
         replace: true,
         state: { notice: isNewNote ? 'Note saved.' : 'Changes saved.' },
       })

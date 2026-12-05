@@ -31,7 +31,7 @@ export default function Signup() {
     setSubmitting(true)
     try {
       const { data } = await api.post('/auth/register', { name: name.trim(), email: normalizedEmail, password })
-      navigate('/login', { replace: true, state: { notice: data.message } })
+      void navigate('/login', { replace: true, state: { notice: data.message } })
     } catch (requestError) {
       setError(requestError.response?.data?.message || 'Unable to create your account. Please try again.')
     } finally {
