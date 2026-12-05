@@ -4,11 +4,10 @@ import { Link, useLocation } from 'react-router-dom'
 import DeleteNoteDialog from '../../components/notes/DeleteNoteDialog.jsx'
 import NotesLayout from '../../components/notes/NotesLayout.jsx'
 import api from '../../services/api.js'
+import { getApiErrorMessage, isApiError } from '../../utils/apiError.js'
 
-/**
- * @typedef {{ _id: string, title: string, content: string | null, updatedAt: string }} Note
- * @typedef {{ data: { notes: Note[] } }} NotesResponse
- */
+/** @typedef {import('../../types').Note} Note */
+/** @typedef {{ data: { notes: Note[] } }} NotesResponse */
 
 /** @param {string | null | undefined} [content] @returns {string} */
 function getContentPreview(content = '') {
@@ -30,14 +29,13 @@ function formatUpdatedDate(value) {
 
 export default function Dashboard() {
   const location = useLocation()
-  /** @type {[Note[] | null, import('react').Dispatch<import('react').SetStateAction<Note[] | null>>]} */
-  const [notes, setNotes] = useState(null)
+  const [notes, setNotes] = useState(/** @type {Note[] | null} */ (null))
+  /** @type {[boolean, import('react').Dispatch<import('react').SetStateAction<boolean>>]} */
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [deleteError, setDeleteError] = useState('')
   const [query, setQuery] = useState('')
-  /** @type {[Note | null, import('react').Dispatch<import('react').SetStateAction<Note | null>>]} */
-  const [noteToDelete, setNoteToDelete] = useState(null)
+  const [noteToDelete, setNoteToDelete] = useState(/** @type {Note | null} */ (null))
   const [deleting, setDeleting] = useState(false)
   const [notice, setNotice] = useState(location.state?.notice || '')
   const [reloadCount, setReloadCount] = useState(0)
@@ -55,7 +53,7 @@ export default function Dashboard() {
         if (active) setNotes(data.notes)
       } catch (requestError) {
         if (active) {
-          setError(requestError.response?.data?.message || 'Your notes could not be loaded. Please try again.')
+          setError(getApiErrorMessage(requestError, 'Your notes could not be loaded. Please try again.'))
         }
       } finally {
         if (active) setLoading(false)
@@ -83,24 +81,25 @@ export default function Dashboard() {
   async function handleDelete() {
     if (!noteToDelete) return
 
+    const noteId = noteToDelete._id
     setDeleting(true)
     setDeleteError('')
     try {
-      await api.delete(`/notes/${noteToDelete._id}`)
-      setNotes((currentNotes) => currentNotes.filter((note) => note._id !== noteToDelete._id))
+      await api.delete(`/notes/${noteId}`)
+      setNotes((currentNotes) => currentNotes?.filter((note) => note._id !== noteId) ?? currentNotes)
       setNotice('Note deleted.')
       setDeleteError('')
       setNoteToDelete(null)
     } catch (requestError) {
-      if (requestError.response?.status === 404) {
-        setNotes((currentNotes) => currentNotes.filter((note) => note._id !== noteToDelete._id))
+      if (isApiError(requestError) && requestError.response?.status === 404) {
+        setNotes((currentNotes) => currentNotes?.filter((note) => note._id !== noteId) ?? currentNotes)
         setNotice('Note deleted.')
         setDeleteError('')
         setNoteToDelete(null)
         return
       }
 
-      setDeleteError(requestError.response?.data?.message || 'This note could not be deleted. Please try again.')
+      setDeleteError(getApiErrorMessage(requestError, 'This note could not be deleted. Please try again.'))
       setNoteToDelete(null)
     } finally {
       setDeleting(false)
@@ -133,9 +132,9 @@ export default function Dashboard() {
           <div className="notes-section-heading">
             <div>
               <h2 id="notes-heading">All notes</h2>
-              {!loading && !error && <span className="notes-count">{notes.length} {notes.length === 1 ? 'note' : 'notes'}</span>}
+              {!loading && !error && notes && <span className="notes-count">{notes.length} {notes.length === 1 ? 'note' : 'notes'}</span>}
             </div>
-            {notes?.length > 0 && (
+            {notes && notes.length > 0 && (
               <label className="notes-search">
                 <Search size={17} strokeWidth={1.8} aria-hidden="true" />
                 <span className="sr-only">Search notes</span>
@@ -164,7 +163,7 @@ export default function Dashboard() {
             </div>
           )}
 
-          {!loading && !error && notes.length === 0 && (
+          {!loading && !error && notes && notes.length === 0 && (
             <div className="empty-state">
               <div className="empty-state-mark" aria-hidden="true"><FilePlus2 size={25} strokeWidth={1.5} /></div>
               <p className="section-eyebrow">A FRESH PAGE</p>
@@ -174,14 +173,14 @@ export default function Dashboard() {
             </div>
           )}
 
-          {!loading && !error && notes.length > 0 && filteredNotes.length === 0 && (
+          {!loading && !error && notes && notes.length > 0 && filteredNotes.length === 0 && (
             <div className="empty-search">
               <p>No notes match “{query}”.</p>
               <button className="text-button" type="button" onClick={() => setQuery('')}>Clear search</button>
             </div>
           )}
 
-          {!loading && !error && filteredNotes.length > 0 && (
+          {!loading && !error && notes && filteredNotes.length > 0 && (
             <div className="notes-list" aria-label="Your notes">
               {filteredNotes.map((note) => {
                 const preview = getContentPreview(note.content)

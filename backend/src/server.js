@@ -43,8 +43,7 @@ function shutdownForFatalError(error, event) {
 }
 
 process.once('uncaughtException', (error) => shutdownForFatalError(error, 'uncaughtException'))
-/** @param {unknown} reason */
-process.once('unhandledRejection', (reason) => {
+process.once('unhandledRejection', (/** @type {unknown} */ reason) => {
   const error = reason instanceof Error ? reason : new Error('Unhandled promise rejection', { cause: reason })
   shutdownForFatalError(error, 'unhandledRejection')
 })

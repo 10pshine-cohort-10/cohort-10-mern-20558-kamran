@@ -12,15 +12,15 @@ import { AlertTriangle } from 'lucide-react'
 
 /** @param {DeleteNoteDialogProps} props */
 export default function DeleteNoteDialog({ note, deleting, onCancel, onConfirm }) {
-  const dialogRef = useRef(null)
-  const previouslyFocusedRef = useRef(null)
+  const dialogRef = useRef(/** @type {HTMLDialogElement | null} */ (null))
+  const previouslyFocusedRef = useRef(/** @type {HTMLElement | null} */ (null))
 
   useEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
 
     if (!dialog.open) {
-      previouslyFocusedRef.current = document.activeElement
+      previouslyFocusedRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
       dialog.showModal()
     }
 
@@ -28,8 +28,8 @@ export default function DeleteNoteDialog({ note, deleting, onCancel, onConfirm }
       if (dialog.open) dialog.close()
 
       const previouslyFocused = previouslyFocusedRef.current
-      const fallback = document.querySelector('input[type="search"]')
-        || document.querySelector('.create-note-button')
+      const fallback = /** @type {HTMLElement | null} */ (document.querySelector('input[type="search"]'))
+        || /** @type {HTMLElement | null} */ (document.querySelector('.create-note-button'))
       const focusTarget = previouslyFocused?.isConnected ? previouslyFocused : fallback
       if (focusTarget?.isConnected) focusTarget.focus()
       previouslyFocusedRef.current = null
@@ -38,6 +38,7 @@ export default function DeleteNoteDialog({ note, deleting, onCancel, onConfirm }
 
   if (!note) return null
 
+  /** @param {import('react').SyntheticEvent<HTMLDialogElement, Event>} event */
   function handleCancel(event) {
     event.preventDefault()
     if (!deleting) onCancel()

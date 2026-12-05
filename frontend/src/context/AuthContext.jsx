@@ -1,11 +1,14 @@
 import { createContext, useCallback, useEffect, useRef, useState } from 'react'
 import api from '../services/api.js'
 
-const AuthContext = createContext(null)
+/** @typedef {import('../types').AuthContextValue} AuthContextValue */
+
+const AuthContext = createContext(/** @type {AuthContextValue | null} */ (null))
 export default AuthContext
 
+/** @param {{ children: import('react').ReactNode }} props */
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null)
+  const [user, setUser] = useState(/** @type {import('../types').AuthUser | null} */ (null))
   const [loading, setLoading] = useState(() => Boolean(localStorage.getItem('authToken')))
   const [sessionError, setSessionError] = useState('')
   const [restoreAttempt, setRestoreAttempt] = useState(0)
@@ -76,6 +79,7 @@ export function AuthProvider({ children }) {
     }
   }, [restoreAttempt])
 
+  /** @type {AuthContextValue['login']} */
   const login = useCallback(({ token, user: authenticatedUser }) => {
     localStorage.setItem('authToken', token)
     lastKnownTokenRef.current = token

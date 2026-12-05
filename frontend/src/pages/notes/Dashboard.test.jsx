@@ -15,12 +15,14 @@ jest.mock('../../services/api.js', () => ({
 
 const auth = {
   user: { id: 'user-1', name: 'Taylor Reed', email: 'taylor@example.com' },
+  loading: false,
+  sessionError: '',
+  retrySession: jest.fn(),
+  login: jest.fn(),
   logout: jest.fn(),
 }
 
-/** @typedef {{ id: string, name: string, email: string }} AuthUserFixture */
-/** @typedef {{ user: AuthUserFixture, logout: import('jest-mock').Mock }} DashboardAuthFixture */
-/** @type {DashboardAuthFixture} */
+/** @type {import('../../types').AuthContextValue} */
 const authFixture = auth
 
 /** @type {import('jest-mock').Mocked<typeof api>} */

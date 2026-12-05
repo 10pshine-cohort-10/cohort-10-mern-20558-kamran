@@ -17,11 +17,12 @@ import {
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import NotesLayout from '../../components/notes/NotesLayout.jsx'
 import api from '../../services/api.js'
+import { getApiErrorMessage } from '../../utils/apiError.js'
 
 const editorExtensions = [StarterKit]
 
 /**
- * @typedef {{ _id: string, title: string, content: string | null }} Note
+ * @typedef {import('../../types').Note} Note
  * @typedef {{ data: { note: Note } }} NoteResponse
  * @typedef {object} FormatAction
  * @property {string} label
@@ -65,36 +66,49 @@ function FormatButton({ editor, action, state, saving }) {
       title={action.label}
       disabled={!editor || saving || Boolean(state?.disabled)}
       onMouseDown={(event) => event.preventDefault()}
-      onClick={() => action.run(editor)}
+      onClick={() => {
+        if (editor) action.run(editor)
+      }}
     >
-      <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
+      <Icon size={18} strokeWidth={1.8} aria-hidden={true} />
     </button>
   )
 }
 
 export default function NoteEditor() {
-  const { id } = useParams()
   const location = useLocation()
+  const routeGenerationRef = useRef(0)
+  const previousLocationKeyRef = useRef(location.key)
+
+  useLayoutEffect(() => {
+    if (previousLocationKeyRef.current !== location.key) {
+      previousLocationKeyRef.current = location.key
+      routeGenerationRef.current += 1
+    }
+  }, [location.key])
+
+  return <NoteEditorSession key={location.key} routeGenerationRef={routeGenerationRef} />
+}
+
+/** @param {{ routeGenerationRef: import('react').MutableRefObject<number> }} props */
+function NoteEditorSession({ routeGenerationRef }) {
+  const { id } = useParams()
   const navigate = useNavigate()
   const isNewNote = !id
   const [title, setTitle] = useState('')
   const [loading, setLoading] = useState(Boolean(id))
-  const [loadedNoteId, setLoadedNoteId] = useState(null)
+  const [loadedNoteId, setLoadedNoteId] = useState(/** @type {string | null} */ (null))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  /** @type {[Note | null, import('react').Dispatch<import('react').SetStateAction<Note | null>>]} */
-  const [note, setNote] = useState(null)
+  const [note, setNote] = useState(/** @type {Note | null} */ (null))
   const mountedRef = useRef(false)
   const saveGenerationRef = useRef(0)
 
   useLayoutEffect(() => {
-    saveGenerationRef.current += 1
-  }, [location.key])
-
-  useEffect(() => {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      saveGenerationRef.current += 1
     }
   }, [])
 
@@ -129,23 +143,24 @@ export default function NoteEditor() {
 
   useEffect(() => {
     if (!id) return undefined
+    const noteId = id
 
     let active = true
 
     async function loadNote() {
       try {
         /** @type {NoteResponse} */
-        const { data } = await api.get(`/notes/${id}`)
+        const { data } = await api.get(`/notes/${noteId}`)
         if (!active) return
         setNote(data.note)
         setTitle(data.note.title)
         setError('')
-        setLoadedNoteId(id)
+        setLoadedNoteId(noteId)
       } catch (requestError) {
         if (active) {
           setNote(null)
-          setError(requestError.response?.data?.message || 'This note could not be loaded. Please try again.')
-          setLoadedNoteId(id)
+          setError(getApiErrorMessage(requestError, 'This note could not be loaded. Please try again.'))
+          setLoadedNoteId(noteId)
         }
       } finally {
         if (active) setLoading(false)
@@ -180,7 +195,14 @@ export default function NoteEditor() {
     setSaving(true)
     editor?.setEditable(false)
     const content = editor?.getHTML() || ''
-    const saveGeneration = saveGenerationRef.current
+    const saveGeneration = ++saveGenerationRef.current
+    const routeGeneration = routeGenerationRef.current
+
+    const isCurrentSave = () => (
+      mountedRef.current
+      && saveGenerationRef.current === saveGeneration
+      && routeGenerationRef.current === routeGeneration
+    )
 
     try {
       if (isNewNote) {
@@ -189,17 +211,17 @@ export default function NoteEditor() {
         await api.patch(`/notes/${id}`, { title: cleanTitle, content })
       }
 
-      if (!mountedRef.current || saveGenerationRef.current !== saveGeneration) return
+      if (!isCurrentSave()) return
       navigate('/dashboard', {
         replace: true,
         state: { notice: isNewNote ? 'Note saved.' : 'Changes saved.' },
       })
     } catch (requestError) {
-      if (mountedRef.current) {
-        setError(requestError.response?.data?.message || 'Your note could not be saved. Please try again.')
+      if (isCurrentSave()) {
+        setError(getApiErrorMessage(requestError, 'Your note could not be saved. Please try again.'))
       }
     } finally {
-      if (mountedRef.current) setSaving(false)
+      if (isCurrentSave()) setSaving(false)
     }
   }
 

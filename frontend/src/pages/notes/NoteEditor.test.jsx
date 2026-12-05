@@ -14,7 +14,16 @@ jest.mock('../../services/api.js', () => ({
   },
 }))
 
-const auth = { user: { id: 'user-1', name: 'Taylor Reed', email: 'taylor@example.com' }, logout: jest.fn() }
+/** @type {import('../../types').AuthContextValue} */
+const auth = {
+  user: { id: 'user-1', name: 'Taylor Reed', email: 'taylor@example.com' },
+  loading: false,
+  sessionError: '',
+  retrySession: jest.fn(),
+  login: jest.fn(),
+  logout: jest.fn(),
+}
+const apiMock = jest.mocked(api)
 
 function HistoryBackControl() {
   const navigate = useNavigate()
@@ -44,7 +53,7 @@ beforeEach(() => {
 
 describe('note editor', () => {
   it('creates a note and returns to the dashboard after saving', async () => {
-    api.post.mockResolvedValue({ data: { note: { _id: 'new-note' } } })
+    apiMock.post.mockResolvedValue({ data: { note: { _id: 'new-note' } } })
 
     renderEditor('/notes/new')
 
@@ -54,7 +63,7 @@ describe('note editor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
 
     await waitFor(() => {
-      expect(api.post).toHaveBeenCalledWith('/notes', {
+      expect(apiMock.post).toHaveBeenCalledWith('/notes', {
         title: 'A new idea',
         content: '<p></p>',
       })
@@ -63,10 +72,10 @@ describe('note editor', () => {
   })
 
   it('loads an existing note and saves edits with PATCH', async () => {
-    api.get.mockResolvedValue({
+    apiMock.get.mockResolvedValue({
       data: { note: { _id: 'note-3', title: 'Original title', content: '<p>Saved text</p>' } },
     })
-    api.patch.mockResolvedValue({ data: { note: { _id: 'note-3' } } })
+    apiMock.patch.mockResolvedValue({ data: { note: { _id: 'note-3' } } })
 
     renderEditor('/notes/note-3/edit')
 
@@ -76,7 +85,7 @@ describe('note editor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
 
     await waitFor(() => {
-      expect(api.patch).toHaveBeenCalledWith('/notes/note-3', {
+      expect(apiMock.patch).toHaveBeenCalledWith('/notes/note-3', {
         title: 'Revised title',
         content: '<p>Saved text</p>',
       })
@@ -85,7 +94,7 @@ describe('note editor', () => {
   })
 
   it('shows a load error and a link back to the notes', async () => {
-    api.get.mockRejectedValue({ response: { data: { message: 'This note is unavailable.' } } })
+    apiMock.get.mockRejectedValue({ response: { data: { message: 'This note is unavailable.' } } })
 
     renderEditor('/notes/missing-note/edit')
 
@@ -94,7 +103,7 @@ describe('note editor', () => {
   })
 
   it('reports save errors and keeps the editor open', async () => {
-    api.post.mockRejectedValue({ response: { data: { message: 'Unable to save this note.' } } })
+    apiMock.post.mockRejectedValue({ response: { data: { message: 'Unable to save this note.' } } })
 
     renderEditor('/notes/new')
     fireEvent.change(screen.getByRole('textbox', { name: 'Note title' }), {
@@ -108,8 +117,11 @@ describe('note editor', () => {
   })
 
   it('disables title and editor while a save is pending', async () => {
-    let resolveSave
-    api.post.mockReturnValue(new Promise((resolve) => { resolveSave = resolve }))
+    /** @type {(value: Awaited<ReturnType<typeof api.post>>) => void} */
+    let resolveSave = () => {}
+    /** @type {Promise<Awaited<ReturnType<typeof api.post>>>} */
+    const saveRequest = new Promise((resolve) => { resolveSave = resolve })
+    apiMock.post.mockReturnValue(saveRequest)
     renderEditor('/notes/new')
 
     const titleInput = screen.getByRole('textbox', { name: 'Note title' })
@@ -120,16 +132,19 @@ describe('note editor', () => {
     expect(titleInput).toBeDisabled()
     expect(editor).toHaveAttribute('contenteditable', 'false')
     resolveSave({ data: { note: { _id: 'new-note' } } })
+    await act(async () => { await saveRequest })
     expect(await screen.findByRole('heading', { name: 'Dashboard route' })).toBeInTheDocument()
   })
 
   it('does not navigate after returning to the original history entry while a save is pending', async () => {
-    let resolveSave
+    /** @type {(value: Awaited<ReturnType<typeof api.patch>>) => void} */
+    let resolveSave = () => {}
+    /** @type {Promise<Awaited<ReturnType<typeof api.patch>>>} */
     const saveRequest = new Promise((resolve) => {
       resolveSave = resolve
     })
-    api.patch.mockReturnValue(saveRequest)
-    api.get
+    apiMock.patch.mockReturnValue(saveRequest)
+    apiMock.get
       .mockResolvedValueOnce({ data: { note: { _id: 'note-original', title: 'Original', content: '<p>Original note</p>' } } })
       .mockResolvedValueOnce({ data: { note: { _id: 'note-next', title: 'Next', content: '<p>Next note</p>' } } })
       .mockResolvedValueOnce({ data: { note: { _id: 'note-original', title: 'Original', content: '<p>Original note</p>' } } })
@@ -151,8 +166,74 @@ describe('note editor', () => {
     expect(screen.queryByRole('heading', { name: 'Dashboard route' })).not.toBeInTheDocument()
   })
 
+  it('does not show a previous note save error on the newly opened note', async () => {
+    /** @type {(reason: unknown) => void} */
+    let rejectOldSave = () => {}
+    /** @type {Promise<Awaited<ReturnType<typeof api.patch>>>} */
+    const oldSaveRequest = new Promise((_resolve, reject) => {
+      rejectOldSave = reject
+    })
+    apiMock.get
+      .mockResolvedValueOnce({ data: { note: { _id: 'note-original', title: 'Original', content: '<p>Original</p>' } } })
+      .mockResolvedValueOnce({ data: { note: { _id: 'note-next', title: 'Next', content: '<p>Next</p>' } } })
+    apiMock.patch.mockReturnValue(oldSaveRequest)
+    renderEditor('/notes/note-original/edit')
+
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Note title' }), { target: { value: 'Original edit' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Next note' }))
+    expect(await screen.findByRole('textbox', { name: 'Note title' })).toHaveValue('Next')
+
+    await act(async () => {
+      rejectOldSave({ response: { data: { message: 'Old note save failed.' } } })
+      await oldSaveRequest.catch(() => {})
+    })
+
+    expect(screen.getByRole('textbox', { name: 'Note title' })).toHaveValue('Next')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('does not let an older save clear the newer note save state', async () => {
+    /** @type {(value: Awaited<ReturnType<typeof api.patch>>) => void} */
+    let resolveOldSave = () => {}
+    /** @type {(value: Awaited<ReturnType<typeof api.patch>>) => void} */
+    let resolveNewSave = () => {}
+    /** @type {Promise<Awaited<ReturnType<typeof api.patch>>>} */
+    const oldSaveRequest = new Promise((resolve) => { resolveOldSave = resolve })
+    /** @type {Promise<Awaited<ReturnType<typeof api.patch>>>} */
+    const newSaveRequest = new Promise((resolve) => { resolveNewSave = resolve })
+    apiMock.get
+      .mockResolvedValueOnce({ data: { note: { _id: 'note-original', title: 'Original', content: '<p>Original</p>' } } })
+      .mockResolvedValueOnce({ data: { note: { _id: 'note-next', title: 'Next', content: '<p>Next</p>' } } })
+    apiMock.patch.mockReturnValueOnce(oldSaveRequest).mockReturnValueOnce(newSaveRequest)
+    renderEditor('/notes/note-original/edit')
+
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Note title' })).toHaveValue('Original'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Next note' }))
+    const newTitle = await screen.findByRole('textbox', { name: 'Note title' })
+    expect(newTitle).toHaveValue('Next')
+    fireEvent.change(newTitle, { target: { value: 'Next edit' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+    expect(newTitle).toBeDisabled()
+
+    await act(async () => {
+      resolveOldSave({ data: { note: { _id: 'note-original' } } })
+      await oldSaveRequest
+    })
+    expect(screen.getByRole('textbox', { name: 'Note title' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /Saving/ })).toBeDisabled()
+    expect(screen.queryByRole('heading', { name: 'Dashboard route' })).not.toBeInTheDocument()
+
+    await act(async () => {
+      resolveNewSave({ data: { note: { _id: 'note-next' } } })
+      await newSaveRequest
+    })
+    expect(await screen.findByRole('heading', { name: 'Dashboard route' })).toBeInTheDocument()
+  })
+
   it('resets undo history when switching to another loaded note', async () => {
-    api.get
+    apiMock.get
       .mockResolvedValueOnce({ data: { note: { _id: 'note-first', title: 'First', content: '<p>First note</p>' } } })
       .mockResolvedValueOnce({ data: { note: { _id: 'note-next', title: 'Next', content: '<p>Next note</p>' } } })
     renderEditor('/notes/note-first/edit')
@@ -169,7 +250,7 @@ describe('note editor', () => {
   })
 
   it('provides accessible formatting controls for rich text editing', async () => {
-    api.get.mockResolvedValue({
+    apiMock.get.mockResolvedValue({
       data: { note: { _id: 'note-format', title: 'Formatting', content: '<p>Format this sentence</p>' } },
     })
 
@@ -185,10 +266,10 @@ describe('note editor', () => {
   })
 
   it('applies italic formatting to selected text through the toolbar and saves the mark', async () => {
-    api.get.mockResolvedValue({
+    apiMock.get.mockResolvedValue({
       data: { note: { _id: 'note-format', title: 'Formatting', content: '<p>Italic selection</p>' } },
     })
-    api.patch.mockResolvedValue({ data: { note: { _id: 'note-format' } } })
+    apiMock.patch.mockResolvedValue({ data: { note: { _id: 'note-format' } } })
 
     renderEditor('/notes/note-format/edit')
     const editor = await screen.findByRole('textbox', { name: 'Note content' })
@@ -204,14 +285,14 @@ describe('note editor', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Note title' }), { target: { value: 'Italic note' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
 
-    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/notes/note-format', {
+    await waitFor(() => expect(apiMock.patch).toHaveBeenCalledWith('/notes/note-format', {
       title: 'Italic note',
       content: '<p><em>Italic selection</em></p>',
     }))
   })
 
   it('applies italic formatting to selected text with Ctrl+I', async () => {
-    api.get.mockResolvedValue({
+    apiMock.get.mockResolvedValue({
       data: { note: { _id: 'note-format', title: 'Formatting', content: '<p>Keyboard selection</p>' } },
     })
     renderEditor('/notes/note-format/edit')
@@ -225,17 +306,19 @@ describe('note editor', () => {
     expect(screen.getByRole('button', { name: 'Italic' })).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it.each([
+  /** @type {[string, 'ul' | 'ol', string][]} */
+  const listCases = [
     ['Bullet list', 'ul', '<ul><li><p>List item</p></li></ul><p></p>'],
     ['Numbered list', 'ol', '<ol><li><p>List item</p></li></ol><p></p>'],
-  ])(
+  ]
+  it.each(listCases)(
     'applies %s formatting to selected text and saves the list markup',
     /** @param {string} label @param {'ul' | 'ol'} listTag @param {string} expectedContent */
     async (label, listTag, expectedContent) => {
-    api.get.mockResolvedValue({
+    apiMock.get.mockResolvedValue({
       data: { note: { _id: 'note-format', title: 'Formatting', content: '<p>List item</p>' } },
     })
-    api.patch.mockResolvedValue({ data: { note: { _id: 'note-format' } } })
+    apiMock.patch.mockResolvedValue({ data: { note: { _id: 'note-format' } } })
 
     renderEditor('/notes/note-format/edit')
     const editor = await screen.findByRole('textbox', { name: 'Note content' })
@@ -249,7 +332,7 @@ describe('note editor', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Note title' }), { target: { value: 'List note' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
 
-    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/notes/note-format', {
+    await waitFor(() => expect(apiMock.patch).toHaveBeenCalledWith('/notes/note-format', {
       title: 'List note',
       content: expectedContent,
     }))

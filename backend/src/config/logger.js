@@ -26,18 +26,21 @@ export const sensitiveRedactionPaths = [
 /** @typedef {import('pino').LoggerOptions} LoggerOptions */
 /** @typedef {import('pino').DestinationStream} LoggerDestination */
 /** @typedef {import('pino').Logger} AppLogger */
-/** @typedef {import('pino-http').Options} PinoHttpOptions */
-/** @typedef {import('http').IncomingMessage & { route?: { path: string }, baseUrl?: string }} HttpLogRequest */
+/** @typedef {import('pino-http').Options<HttpLogRequest>} PinoHttpOptions */
+/** @typedef {import('http').IncomingMessage & { id?: import('pino-http').ReqId, route?: { path: string }, baseUrl?: string, raw?: { route?: { path: string }, baseUrl?: string } }} HttpLogRequest */
 /** @typedef {(req: HttpLogRequest, res: import('http').ServerResponse) => import('pino').LevelWithSilent} LogLevelCallback */
 /** @typedef {(req: HttpLogRequest) => Record<string, unknown>} HttpPropsCallback */
+
+/** @type {import('pino').redactOptions} */
+const defaultRedactOptions = {
+  paths: sensitiveRedactionPaths,
+  censor: '[REDACTED]',
+}
 
 /** @type {LoggerOptions} */
 const baseLoggerOptions = {
   level: process.env.LOG_LEVEL || (isProduction ? 'info' : 'debug'),
-  redact: {
-    paths: sensitiveRedactionPaths,
-    censor: '[REDACTED]',
-  },
+  redact: defaultRedactOptions,
 }
 
 /**
@@ -47,11 +50,22 @@ const baseLoggerOptions = {
  * @returns {AppLogger}
  */
 export function createLogger(options = {}, destination) {
-  const redact = options.redact || baseLoggerOptions.redact
+  const configuredRedact = options.redact
+  const configuredPaths = Array.isArray(configuredRedact)
+    ? configuredRedact
+    : configuredRedact?.paths || []
+  const redact = !configuredRedact
+    ? defaultRedactOptions
+    : Array.isArray(configuredRedact)
+      ? { ...defaultRedactOptions, paths: [...new Set([...sensitiveRedactionPaths, ...configuredPaths])] }
+      : {
+        ...configuredRedact,
+        paths: [...new Set([...sensitiveRedactionPaths, ...configuredPaths])],
+      }
   return pino({
     ...baseLoggerOptions,
     ...options,
-    redact: { ...redact, paths: redact.paths || sensitiveRedactionPaths },
+    redact,
   }, destination)
 }
 
@@ -59,11 +73,7 @@ const logger = createLogger()
 
 /**
  * @param {AppLogger} [loggerInstance]
- * @returns {PinoHttpOptions & {
- *   customLogLevel: LogLevelCallback,
- *   customProps: HttpPropsCallback,
- *   serializers: Record<string, (value: unknown) => Record<string, unknown>>,
- * }}
+ * @returns {PinoHttpOptions}
  */
 export function createPinoHttpOptions(loggerInstance = logger) {
   return {
@@ -81,11 +91,13 @@ export function createPinoHttpOptions(loggerInstance = logger) {
     },
     serializers: {
       req(req) {
+        /** @type {HttpLogRequest & { raw?: HttpLogRequest }} */
+        const request = req
         return {
           id: req.id,
           method: req.method,
-          route: req.raw?.route?.path,
-          baseUrl: req.raw?.baseUrl,
+          route: request.raw?.route?.path,
+          baseUrl: request.raw?.baseUrl,
         }
       },
       /** @param {{ type?: string, name?: string, message?: string, stack?: string }} error */
