@@ -113,4 +113,70 @@ describe('note editor', () => {
 
     expect(await screen.findByText('Format this sentence')).toBeInTheDocument()
   })
+
+  it('applies italic formatting to selected text through the toolbar and saves the mark', async () => {
+    api.get.mockResolvedValue({
+      data: { note: { _id: 'note-format', title: 'Formatting', content: '<p>Italic selection</p>' } },
+    })
+    api.patch.mockResolvedValue({ data: { note: { _id: 'note-format' } } })
+
+    renderEditor('/notes/note-format/edit')
+    const editor = await screen.findByRole('textbox', { name: 'Note content' })
+    await screen.findByText('Italic selection')
+    fireEvent.keyDown(editor, { key: 'a', code: 'KeyA', ctrlKey: true })
+
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'Italic' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Italic' }))
+
+    expect(editor.querySelector('em')?.textContent).toBe('Italic selection')
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note title' }), { target: { value: 'Italic note' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/notes/note-format', {
+      title: 'Italic note',
+      content: '<p><em>Italic selection</em></p>',
+    }))
+  })
+
+  it('applies italic formatting to selected text with Ctrl+I', async () => {
+    api.get.mockResolvedValue({
+      data: { note: { _id: 'note-format', title: 'Formatting', content: '<p>Keyboard selection</p>' } },
+    })
+    renderEditor('/notes/note-format/edit')
+    const editor = await screen.findByRole('textbox', { name: 'Note content' })
+    await screen.findByText('Keyboard selection')
+    fireEvent.keyDown(editor, { key: 'a', code: 'KeyA', ctrlKey: true })
+
+    fireEvent.keyDown(editor, { key: 'i', code: 'KeyI', ctrlKey: true })
+
+    expect(editor.querySelector('em')?.textContent).toBe('Keyboard selection')
+  })
+
+  it.each([
+    ['Bullet list', 'ul', '<ul><li><p>List item</p></li></ul><p></p>'],
+    ['Numbered list', 'ol', '<ol><li><p>List item</p></li></ol><p></p>'],
+  ])('applies %s formatting to selected text and saves the list markup', async (label, listTag, expectedContent) => {
+    api.get.mockResolvedValue({
+      data: { note: { _id: 'note-format', title: 'Formatting', content: '<p>List item</p>' } },
+    })
+    api.patch.mockResolvedValue({ data: { note: { _id: 'note-format' } } })
+
+    renderEditor('/notes/note-format/edit')
+    const editor = await screen.findByRole('textbox', { name: 'Note content' })
+    await screen.findByText('List item')
+    fireEvent.keyDown(editor, { key: 'a', code: 'KeyA', ctrlKey: true })
+
+    fireEvent.mouseDown(screen.getByRole('button', { name: label }))
+    fireEvent.click(screen.getByRole('button', { name: label }))
+
+    expect(editor.querySelector(listTag)?.textContent).toBe('List item')
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note title' }), { target: { value: 'List note' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save note' }))
+
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/notes/note-format', {
+      title: 'List note',
+      content: expectedContent,
+    }))
+  })
 })

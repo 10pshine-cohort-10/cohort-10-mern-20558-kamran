@@ -1,0 +1,84 @@
+name: Tests and SonarQube
+
+on:
+  push:
+    branches: [main, develop, 'feature/**']
+  pull_request:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-analyze:
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo:7
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --eval 'db.adminCommand(\"ping\")'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      MONGODB_URI: mongodb://127.0.0.1:27017/quilspace_test
+      JWT_SECRET: quilspace-ci-test-secret
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            backend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Test frontend and generate LCOV coverage
+        working-directory: frontend
+        run: npm run test:coverage
+
+      - name: Test backend and generate LCOV coverage
+        working-directory: backend
+        run: npm run test:coverage
+
+      - name: Normalize LCOV source paths for repository-root analysis
+        run: |
+          sed -i 's#^SF:src/#SF:frontend/src/#' frontend/coverage/lcov.info
+          sed -i 's#^SF:src/#SF:backend/src/#' backend/coverage/lcov.info
+
+      - name: Check SonarQube Cloud token
+        id: sonar-token
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        shell: bash
+        run: |
+          if [[ -n "$SONAR_TOKEN" ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run SonarQube Cloud analysis
+        if: ${{ steps.sonar-token.outputs.configured == 'true' }}
+        uses: SonarSource/sonarqube-scan-action@v8.5.1
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+      - name: Report skipped SonarQube analysis
+        if: ${{ steps.sonar-token.outputs.configured != 'true' }}
+        run: echo "SonarQube Cloud scan skipped. Configure the SONAR_TOKEN repository secret to enable analysis."

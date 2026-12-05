@@ -8,6 +8,7 @@
     "build": "vite build",
     "lint": "eslint .",
     "test": "jest --runInBand",
+    "test:coverage": "jest --runInBand --coverage --coverageReporters=lcov --coverageReporters=text",
     "preview": "vite preview"
   },
   "dependencies": {
