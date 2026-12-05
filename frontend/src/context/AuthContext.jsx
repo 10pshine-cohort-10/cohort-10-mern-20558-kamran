@@ -65,6 +65,7 @@ export function AuthProvider({ children }) {
           lastKnownTokenRef.current = null
           setUser(null)
           setSessionError('')
+          setLoading(false)
         } else {
           setSessionError('We could not verify your session. Check your connection and try again.')
         }

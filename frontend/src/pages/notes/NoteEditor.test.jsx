@@ -102,6 +102,48 @@ describe('note editor', () => {
     expect(screen.getByRole('link', { name: 'Back to your notes' })).toHaveAttribute('href', '/dashboard')
   })
 
+  it('ignores a successful note load after switching to another note', async () => {
+    /** @type {(value: Awaited<ReturnType<typeof api.get>>) => void} */
+    let resolveOldLoad = () => {}
+    const oldLoad = new Promise((resolve) => { resolveOldLoad = resolve })
+    apiMock.get.mockReturnValueOnce(oldLoad).mockResolvedValueOnce({
+      data: { note: { _id: 'note-next', title: 'Next note', content: '<p>Current content</p>' } },
+    })
+
+    renderEditor('/notes/note-old/edit')
+    await waitFor(() => expect(apiMock.get).toHaveBeenCalledWith('/notes/note-old'))
+    fireEvent.click(screen.getByRole('link', { name: 'Next note' }))
+    expect(await screen.findByRole('textbox', { name: 'Note title' })).toHaveValue('Next note')
+
+    await act(async () => {
+      resolveOldLoad({ data: { note: { _id: 'note-old', title: 'Stale note', content: '<p>Stale content</p>' } } })
+      await oldLoad
+    })
+    expect(screen.getByRole('textbox', { name: 'Note title' })).toHaveValue('Next note')
+    expect(screen.queryByText('Stale content')).not.toBeInTheDocument()
+  })
+
+  it('ignores a rejected note load after switching to another note', async () => {
+    /** @type {(reason: unknown) => void} */
+    let rejectOldLoad = () => {}
+    const oldLoad = new Promise((_resolve, reject) => { rejectOldLoad = reject })
+    apiMock.get.mockReturnValueOnce(oldLoad).mockResolvedValueOnce({
+      data: { note: { _id: 'note-next', title: 'Next note', content: '<p>Current content</p>' } },
+    })
+
+    renderEditor('/notes/note-old/edit')
+    await waitFor(() => expect(apiMock.get).toHaveBeenCalledWith('/notes/note-old'))
+    fireEvent.click(screen.getByRole('link', { name: 'Next note' }))
+    expect(await screen.findByRole('textbox', { name: 'Note title' })).toHaveValue('Next note')
+
+    await act(async () => {
+      rejectOldLoad(new Error('stale load failure'))
+      await oldLoad.catch(() => {})
+    })
+    expect(screen.getByRole('textbox', { name: 'Note title' })).toHaveValue('Next note')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('reports save errors and keeps the editor open', async () => {
     apiMock.post.mockRejectedValue({ response: { data: { message: 'Unable to save this note.' } } })
 
@@ -114,6 +156,22 @@ describe('note editor', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Unable to save this note.')
     expect(screen.getByRole('textbox', { name: 'Note title' })).toBeEnabled()
     expect(screen.getByRole('textbox', { name: 'Note content' })).toHaveAttribute('contenteditable', 'true')
+  })
+
+  it('rejects blank and overlong titles before calling the save API', () => {
+    renderEditor('/notes/new')
+    const form = document.getElementById('note-form')
+    if (!form) throw new Error('Note editor form was not rendered')
+
+    fireEvent.submit(form)
+    expect(screen.getByRole('alert')).toHaveTextContent('Add a title before saving your note.')
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Note title' }), {
+      target: { value: 'x'.repeat(201) },
+    })
+    fireEvent.submit(form)
+    expect(screen.getByRole('alert')).toHaveTextContent('Titles can be up to 200 characters.')
+    expect(apiMock.post).not.toHaveBeenCalled()
   })
 
   it('disables title and editor while a save is pending', async () => {
