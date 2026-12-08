@@ -12,13 +12,14 @@ function getInitials(name = '') {
     .toUpperCase()
 }
 
+/** @param {{ children: import('react').ReactNode }} props */
 export default function NotesLayout({ children }) {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
 
   function handleLogout() {
     logout()
-    navigate('/login', { replace: true })
+    void navigate('/login', { replace: true })
   }
 
   return (

@@ -11,10 +11,16 @@ import User from '../src/models/User.js'
 describe('notes API', function () {
   this.timeout(15000)
 
+  /** @type {import('node:http').Server | undefined} */
   let server
+  /** @typedef {string} NotesApiBaseUrl */
+  /** @type {NotesApiBaseUrl} */
   let baseUrl
+  /** @type {{ id: string, _id: import('mongoose').Types.ObjectId } | undefined} */
   let owner
+  /** @type {{ id: string, _id: import('mongoose').Types.ObjectId } | undefined} */
   let otherUser
+  /** @type {string | undefined} */
   let ownerToken
   let ownerEmail
   let otherUserEmail
@@ -99,6 +105,11 @@ describe('notes API', function () {
     }
   })
 
+  /**
+   * @param {string} path
+   * @param {{ method?: string, token?: string, body?: Record<string, unknown> }} [options]
+   * @returns {Promise<Response>}
+   */
   async function request(path, { method = 'GET', token, body } = {}) {
     const headers = {}
     if (token) headers.Authorization = `Bearer ${token}`
@@ -111,6 +122,11 @@ describe('notes API', function () {
     })
   }
 
+  /**
+   * @param {{ id: string }} user
+   * @param {{ title?: string, content?: string | null }} [values]
+   * @returns {Promise<{ id: string, _id: import('mongoose').Types.ObjectId, title: string, content: string } & import('mongoose').Document>}
+   */
   async function createNoteFor(user, values = {}) {
     return Note.create({
       title: 'Test note',
@@ -144,6 +160,26 @@ describe('notes API', function () {
     expect(response.status).to.equal(201)
     expect(note).to.include({ title: 'Planning', content: 'Prepare weekly priorities' })
     expect(note.user).to.equal(owner.id)
+  })
+
+  it('normalizes explicit null content to an empty string on create and PATCH', async () => {
+    const createResponse = await request('/', {
+      method: 'POST',
+      token: ownerToken,
+      body: { title: 'Null content', content: null },
+    })
+    const { note: createdNote } = await createResponse.json()
+    expect(createResponse.status).to.equal(201)
+    expect(createdNote.content).to.equal('')
+
+    const patchResponse = await request(`/${createdNote._id}`, {
+      method: 'PATCH',
+      token: ownerToken,
+      body: { content: null },
+    })
+    const { note: patchedNote } = await patchResponse.json()
+    expect(patchResponse.status).to.equal(200)
+    expect(patchedNote.content).to.equal('')
   })
 
   it('allows an authenticated user to retrieve their notes', async () => {

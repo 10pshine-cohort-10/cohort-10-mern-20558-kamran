@@ -7,6 +7,7 @@ import { globalErrorHandler } from '../src/app.js'
 import { createLogger, createPinoHttpOptions } from '../src/config/logger.js'
 
 describe('global error handling and request logging', () => {
+  /** @type {import('node:http').Server | undefined} */
   let server
 
   afterEach(async () => {
@@ -16,7 +17,17 @@ describe('global error handling and request logging', () => {
     server = undefined
   })
 
+  /**
+   * @typedef {{ limit?: string, route?: (app: import('express').Express) => void }} SetupOptions
+   * @typedef {{ type?: string, message?: string, stack?: string }} CapturedErrorRecord
+   * @typedef {{ id?: number | string }} CapturedRequestRecord
+   * @typedef {{ statusCode?: number }} CapturedResponseRecord
+   * @typedef {{ [key: string]: unknown, level?: number, msg?: string, err?: CapturedErrorRecord, req?: CapturedRequestRecord, res?: CapturedResponseRecord }} CapturedLogRecord
+   * @param {SetupOptions} [options]
+   * @returns {Promise<{ url: string, records: CapturedLogRecord[] }>}
+   */
   async function startApp({ limit = '100kb', route } = {}) {
+    /** @type {CapturedLogRecord[]} */
     const records = []
     const stream = new Writable({
       write(chunk, _encoding, callback) {
@@ -72,12 +83,162 @@ describe('global error handling and request logging', () => {
     expect(response.status).to.equal(500)
     expect(body).to.deep.equal({ message: 'An unexpected server error occurred.' })
     expect(JSON.stringify(body)).not.to.include(marker)
-    expect(JSON.stringify(records)).not.to.include(marker)
     const errorRecords = records.filter((record) => record.level >= 50)
-    expect(errorRecords).to.have.lengthOf(1)
-    expect(errorRecords[0].err).to.deep.equal({ type: 'Error' })
-    expect(errorRecords[0].res?.statusCode).to.equal(500)
-    expect(errorRecords[0].req?.id).to.be.a('number')
+    expect(errorRecords.some((record) => (
+      record.err?.type === 'Error'
+      && record.err.message === marker
+      && typeof record.err.stack === 'string'
+      && record.msg === 'Unexpected request error'
+    )), JSON.stringify(errorRecords)).to.equal(true)
+    expect(JSON.stringify(body)).not.to.include(marker)
+    const responseRecord = errorRecords.find((record) => record.res?.statusCode === 500)
+    expect(responseRecord?.req?.id).to.be.a('number')
+  })
+
+  it('redacts request note content and credentials from unexpected error diagnostics', async () => {
+    const noteContent = '<p>private note diagnostic</p>'
+    const password = 'private-password-diagnostic'
+    const { url, records } = await startApp({
+      route: (app) => app.post('/', (req, _res, next) => {
+        next(new Error(`${noteContent} ${password} private-token-diagnostic ${req.get('Authorization')}`))
+      }),
+    })
+    await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer private-token-diagnostic' },
+      body: JSON.stringify({ content: noteContent, password }),
+    })
+
+    const serializedRecords = JSON.stringify(records)
+    for (const secret of [noteContent, password, 'private-token-diagnostic', 'Bearer private-token-diagnostic']) {
+      expect(serializedRecords).not.to.include(secret)
+    }
+    expect(serializedRecords).to.include('[REDACTED]')
+  })
+
+  it('redacts sensitive request values used as an error name', async () => {
+    const sensitiveName = 'sensitive-error-name-marker'
+    const { url, records } = await startApp({
+      route: (app) => app.post('/', (req, _res, next) => {
+        const error = new Error('Unexpected failure')
+        error.name = req.body.secret
+        next(error)
+      }),
+    })
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ secret: sensitiveName }),
+    })
+
+    expect(response.status).to.equal(500)
+    expect(await response.json()).to.deep.equal({ message: 'An unexpected server error occurred.' })
+    expect(JSON.stringify(records)).not.to.include(sensitiveName)
+    expect(JSON.stringify(records)).to.include('[REDACTED]')
+  })
+
+  it('redacts query, route, and non-string body values used as an error name', async () => {
+    const routeSecret = 'private-route-name-marker'
+    const querySecret = 'private-query-name-marker'
+    const bodySecret = 8675309
+    const { url, records } = await startApp({
+      route: (app) => app.post('/:routeSecret', (req, _res, next) => {
+        const error = new Error('Unexpected failure')
+        error.name = `${req.params.routeSecret}-${req.query.secret}-${req.body.pin}`
+        next(error)
+      }),
+    })
+    const response = await fetch(`${url}/${routeSecret}?secret=${querySecret}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin: bodySecret }),
+    })
+
+    expect(response.status).to.equal(500)
+    expect(await response.json()).to.deep.equal({ message: 'An unexpected server error occurred.' })
+    const serializedRecords = JSON.stringify(records)
+    for (const secret of [routeSecret, querySecret, String(bodySecret)]) {
+      expect(serializedRecords, `captured logs should redact ${secret}`).not.to.include(secret)
+    }
+    expect(serializedRecords).to.include('[REDACTED]')
+  })
+
+  it('redacts raw and decoded percent-encoded path values used as an error name', async () => {
+    const decodedSecret = 'private-path-secret-marker'
+    const encodedSecret = 'private-path-secret%2Dmarker'
+    const { url, records } = await startApp({
+      route: (app) => app.get('/:secret', (req, _res, next) => {
+        const error = new Error('Unexpected failure')
+        error.name = req.originalUrl.split('/').at(-1)
+        next(error)
+      }),
+    })
+    const response = await fetch(`${url}/${encodedSecret}`)
+
+    expect(response.status).to.equal(500)
+    expect(await response.json()).to.deep.equal({ message: 'An unexpected server error occurred.' })
+    const serializedRecords = JSON.stringify(records)
+    expect(serializedRecords).not.to.include(encodedSecret)
+    expect(serializedRecords).not.to.include(decodedSecret)
+  })
+
+  it('redacts raw and decoded percent-encoded query values used as an error name', async () => {
+    const decodedSecret = 'private-query-secret-marker'
+    const encodedSecret = 'private-query-secret%2Dmarker'
+    const { url, records } = await startApp({
+      route: (app) => app.get('/', (req, _res, next) => {
+        const error = new Error('Unexpected failure')
+        error.name = req.originalUrl.split('=')[1]
+        next(error)
+      }),
+    })
+    const response = await fetch(`${url}/?secret=${encodedSecret}`)
+
+    expect(response.status).to.equal(500)
+    expect(await response.json()).to.deep.equal({ message: 'An unexpected server error occurred.' })
+    const serializedRecords = JSON.stringify(records)
+    expect(serializedRecords).not.to.include(encodedSecret)
+    expect(serializedRecords).not.to.include(decodedSecret)
+  })
+
+  it('handles malformed percent encoding while redacting the raw value', async () => {
+    const malformedSecret = 'private-malformed-%ZZ-secret'
+    const { url, records } = await startApp({
+      route: (app) => app.get('/', (req, _res, next) => {
+        const error = new Error('Unexpected failure')
+        error.name = req.originalUrl.split('=')[1]
+        next(error)
+      }),
+    })
+    const response = await fetch(`${url}/?secret=${malformedSecret}`)
+
+    expect(response.status).to.equal(500)
+    expect(await response.json()).to.deep.equal({ message: 'An unexpected server error occurred.' })
+    expect(JSON.stringify(records)).not.to.include(malformedSecret)
+  })
+
+  it('redacts longer overlapping sensitive values before their shorter substrings', async () => {
+    const shortSecret = 'shared-secret'
+    const longSecret = 'shared-secret-private-suffix'
+    const { url, records } = await startApp({
+      route: (app) => app.post('/', (req, _res, next) => {
+        const error = new Error('Unexpected failure')
+        error.name = req.body.fullSecret
+        next(error)
+      }),
+    })
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ shortSecret, fullSecret: longSecret }),
+    })
+
+    expect(response.status).to.equal(500)
+    expect(await response.json()).to.deep.equal({ message: 'An unexpected server error occurred.' })
+    const serializedRecords = JSON.stringify(records)
+    expect(serializedRecords).not.to.include(longSecret)
+    expect(serializedRecords).not.to.include('private-suffix')
+    expect(serializedRecords).to.include('[REDACTED]')
   })
 
   it('logs a mounted route and base URL without the raw URL', async () => {

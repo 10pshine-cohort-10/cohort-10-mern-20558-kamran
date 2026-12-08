@@ -6,9 +6,17 @@ import logger from './config/logger.js'
 import mongoose from 'mongoose'
 
 const PORT = process.env.PORT || 5000
+/** @type {import('node:http').Server | undefined} */
 let server
+/** @type {boolean} */
 let shuttingDown = false
 
+/**
+ * @typedef {'uncaughtException' | 'unhandledRejection' | 'serverError'} FatalEvent
+ * @param {Error} error
+ * @param {FatalEvent} event
+ * @returns {void}
+ */
 function shutdownForFatalError(error, event) {
   if (shuttingDown) return
   shuttingDown = true
@@ -35,7 +43,7 @@ function shutdownForFatalError(error, event) {
 }
 
 process.once('uncaughtException', (error) => shutdownForFatalError(error, 'uncaughtException'))
-process.once('unhandledRejection', (reason) => {
+process.once('unhandledRejection', (/** @type {unknown} */ reason) => {
   const error = reason instanceof Error ? reason : new Error('Unhandled promise rejection', { cause: reason })
   shutdownForFatalError(error, 'unhandledRejection')
 })

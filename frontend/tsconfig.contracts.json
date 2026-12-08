@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": true,
+    "jsx": "react-jsx",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "target": "ES2022",
+    "skipLibCheck": true,
+    "types": ["@testing-library/jest-dom/jest-globals"]
+  },
+  "files": [
+    "src/types.d.ts",
+    "src/context/AuthContext.jsx",
+    "src/pages/notes/Dashboard.jsx",
+    "src/pages/notes/Dashboard.test.jsx",
+    "src/pages/notes/NoteEditor.jsx",
+    "src/pages/notes/NoteEditor.test.jsx"
+  ]
+}

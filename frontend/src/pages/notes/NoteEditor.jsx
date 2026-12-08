@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useState } from 'react'
-import { EditorContent, useEditor } from '@tiptap/react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { EditorContent, useEditor, useEditorState } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import {
   Bold,
@@ -14,12 +14,27 @@ import {
   Underline,
   Undo2,
 } from 'lucide-react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import NotesLayout from '../../components/notes/NotesLayout.jsx'
 import api from '../../services/api.js'
+import { getApiErrorMessage } from '../../utils/apiError.js'
 
 const editorExtensions = [StarterKit]
 
+/**
+ * @typedef {import('../../types').Note} Note
+ * @typedef {{ data: { note: Note } }} NoteResponse
+ * @typedef {object} FormatAction
+ * @property {string} label
+ * @property {import('react').ComponentType<{ size?: number, strokeWidth?: number, 'aria-hidden'?: boolean }>} icon
+ * @property {(editor: import('@tiptap/core').Editor) => boolean} [active]
+ * @property {(editor: import('@tiptap/core').Editor) => boolean} [disabled]
+ * @property {(editor: import('@tiptap/core').Editor) => boolean} run
+ * @typedef {{ active: boolean, disabled: boolean }} FormatActionState
+ * @typedef {{ editor: import('@tiptap/core').Editor | null, action: FormatAction, state?: FormatActionState, saving: boolean }} FormatButtonProps
+ */
+
+/** @type {FormatAction[][]} */
 const formatGroups = [
   [
     { label: 'Bold', icon: Bold, active: (editor) => editor.isActive('bold'), run: (editor) => editor.chain().focus().toggleBold().run() },
@@ -39,38 +54,67 @@ const formatGroups = [
   ],
 ]
 
-function FormatButton({ editor, action }) {
+/** @param {FormatButtonProps} props */
+function FormatButton({ editor, action, state, saving }) {
   const Icon = action.icon
 
   return (
     <button
       type="button"
       aria-label={action.label}
-      {...(action.active ? { 'aria-pressed': Boolean(editor && action.active(editor)) } : {})}
+      {...(action.active ? { 'aria-pressed': Boolean(state?.active) } : {})}
       title={action.label}
-      disabled={!editor || Boolean(action.disabled?.(editor))}
+      disabled={!editor || saving || Boolean(state?.disabled)}
       onMouseDown={(event) => event.preventDefault()}
-      onClick={() => action.run(editor)}
+      onClick={() => {
+        if (editor) action.run(editor)
+      }}
     >
-      <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
+      <Icon size={18} strokeWidth={1.8} aria-hidden={true} />
     </button>
   )
 }
 
 export default function NoteEditor() {
+  const location = useLocation()
+  const routeGenerationRef = useRef(0)
+  const previousLocationKeyRef = useRef(location.key)
+
+  useLayoutEffect(() => {
+    if (previousLocationKeyRef.current !== location.key) {
+      previousLocationKeyRef.current = location.key
+      routeGenerationRef.current += 1
+    }
+  }, [location.key])
+
+  return <NoteEditorSession key={location.key} routeGenerationRef={routeGenerationRef} />
+}
+
+/** @param {{ routeGenerationRef: import('react').MutableRefObject<number> }} props */
+function NoteEditorSession({ routeGenerationRef }) {
   const { id } = useParams()
   const navigate = useNavigate()
   const isNewNote = !id
   const [title, setTitle] = useState('')
   const [loading, setLoading] = useState(Boolean(id))
-  const [loadedNoteId, setLoadedNoteId] = useState(null)
+  const [loadedNoteId, setLoadedNoteId] = useState(/** @type {string | null} */ (null))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [note, setNote] = useState(null)
+  const [note, setNote] = useState(/** @type {Note | null} */ (null))
+  const mountedRef = useRef(false)
+  const saveGenerationRef = useRef(0)
+
+  useLayoutEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      saveGenerationRef.current += 1
+    }
+  }, [])
 
   const editor = useEditor({
     extensions: editorExtensions,
-    content: '',
+    content: note?.content || '',
     immediatelyRender: false,
     editorProps: {
       attributes: {
@@ -79,31 +123,51 @@ export default function NoteEditor() {
         class: 'note-editor-content',
       },
     },
+  }, [id, note?._id])
+
+  const editorFormattingState = useEditorState({
+    editor,
+    selector: ({ editor: currentEditor }) => currentEditor
+      ? formatGroups.flat().map((action) => ({
+        label: action.label,
+        active: Boolean(action.active?.(currentEditor)),
+        disabled: Boolean(action.disabled?.(currentEditor)),
+      }))
+      : [],
   })
+  const formattingStateByLabel = new Map((editorFormattingState || []).map((state) => [state.label, state]))
+
+  useEffect(() => {
+    editor?.setEditable(!saving)
+  }, [editor, saving])
 
   useEffect(() => {
     if (!id) return undefined
+    const noteId = id
 
     let active = true
 
-    api.get(`/notes/${id}`)
-      .then(({ data }) => {
+    async function loadNote() {
+      try {
+        /** @type {NoteResponse} */
+        const { data } = await api.get(`/notes/${noteId}`)
         if (!active) return
         setNote(data.note)
         setTitle(data.note.title)
         setError('')
-        setLoadedNoteId(id)
-      })
-      .catch((requestError) => {
+        setLoadedNoteId(noteId)
+      } catch (requestError) {
         if (active) {
           setNote(null)
-          setError(requestError.response?.data?.message || 'This note could not be loaded. Please try again.')
-          setLoadedNoteId(id)
+          setError(getApiErrorMessage(requestError, 'This note could not be loaded. Please try again.'))
+          setLoadedNoteId(noteId)
         }
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false)
-      })
+      }
+    }
+
+    void loadNote()
 
     return () => {
       active = false
@@ -112,10 +176,7 @@ export default function NoteEditor() {
 
   const loadingNote = Boolean(id && (loading || loadedNoteId !== id))
 
-  useEffect(() => {
-    if (editor && note) editor.commands.setContent(note.content || '')
-  }, [editor, note])
-
+  /** @param {import('react').FormEvent<HTMLFormElement>} event @returns {Promise<void>} */
   async function handleSave(event) {
     event.preventDefault()
     setError('')
@@ -132,7 +193,16 @@ export default function NoteEditor() {
     }
 
     setSaving(true)
+    editor?.setEditable(false)
     const content = editor?.getHTML() || ''
+    const saveGeneration = ++saveGenerationRef.current
+    const routeGeneration = routeGenerationRef.current
+
+    const isCurrentSave = () => (
+      mountedRef.current
+      && saveGenerationRef.current === saveGeneration
+      && routeGenerationRef.current === routeGeneration
+    )
 
     try {
       if (isNewNote) {
@@ -141,14 +211,17 @@ export default function NoteEditor() {
         await api.patch(`/notes/${id}`, { title: cleanTitle, content })
       }
 
-      navigate('/dashboard', {
+      if (!isCurrentSave()) return
+      void navigate('/dashboard', {
         replace: true,
         state: { notice: isNewNote ? 'Note saved.' : 'Changes saved.' },
       })
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Your note could not be saved. Please try again.')
+      if (isCurrentSave()) {
+        setError(getApiErrorMessage(requestError, 'Your note could not be saved. Please try again.'))
+      }
     } finally {
-      setSaving(false)
+      if (isCurrentSave()) setSaving(false)
     }
   }
 
@@ -186,6 +259,7 @@ export default function NoteEditor() {
               name="title"
               type="text"
               value={title}
+              disabled={saving}
               onChange={(event) => setTitle(event.target.value)}
               placeholder="Untitled note"
               maxLength={200}
@@ -198,7 +272,15 @@ export default function NoteEditor() {
                 <Fragment key={group[0].label}>
                   {groupIndex > 0 && <span className="toolbar-divider" aria-hidden="true" />}
                   <div className="toolbar-group">
-                    {group.map((action) => <FormatButton key={action.label} editor={editor} action={action} />)}
+                    {group.map((action) => (
+                      <FormatButton
+                        key={action.label}
+                        editor={editor}
+                        action={action}
+                        state={formattingStateByLabel.get(action.label)}
+                        saving={saving}
+                      />
+                    ))}
                   </div>
                 </Fragment>
               ))}

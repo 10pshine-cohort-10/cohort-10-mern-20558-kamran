@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import useAuth from '../../hooks/useAuth.js'
 import api from '../../services/api.js'
+import isValidEmailAddress from '../../utils/isValidEmailAddress.js'
 
 export default function Signup() {
   const { user, loading: sessionLoading, sessionError, retrySession } = useAuth()
@@ -22,14 +23,15 @@ export default function Signup() {
     setError('')
     const { name, email, password, confirmPassword } = form
     if (name.trim().length < 2) return setError('Name must be at least 2 characters.')
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError('Enter a valid email address.')
+    const normalizedEmail = email.trim()
+    if (!isValidEmailAddress(normalizedEmail)) return setError('Enter a valid email address.')
     if (password.length < 8) return setError('Password must be at least 8 characters.')
     if (password !== confirmPassword) return setError('Passwords do not match.')
 
     setSubmitting(true)
     try {
-      const { data } = await api.post('/auth/register', { name: name.trim(), email: email.trim(), password })
-      navigate('/login', { replace: true, state: { notice: data.message } })
+      const { data } = await api.post('/auth/register', { name: name.trim(), email: normalizedEmail, password })
+      void navigate('/login', { replace: true, state: { notice: data.message } })
     } catch (requestError) {
       setError(requestError.response?.data?.message || 'Unable to create your account. Please try again.')
     } finally {

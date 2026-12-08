@@ -1,14 +1,18 @@
 import { createContext, useCallback, useEffect, useRef, useState } from 'react'
 import api from '../services/api.js'
 
-const AuthContext = createContext(null)
+/** @typedef {import('../types').AuthContextValue} AuthContextValue */
+
+const AuthContext = createContext(/** @type {AuthContextValue | null} */ (null))
 export default AuthContext
 
+/** @param {{ children: import('react').ReactNode }} props */
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null)
+  const [user, setUser] = useState(/** @type {import('../types').AuthUser | null} */ (null))
   const [loading, setLoading] = useState(() => Boolean(localStorage.getItem('authToken')))
   const [sessionError, setSessionError] = useState('')
   const [restoreAttempt, setRestoreAttempt] = useState(0)
+  /** @type {import('react').MutableRefObject<string | null>} */
   const lastKnownTokenRef = useRef(localStorage.getItem('authToken'))
 
   useEffect(() => {
@@ -22,6 +26,7 @@ export function AuthProvider({ children }) {
       setLoading(false)
     }
     window.addEventListener('auth:expired', handleExpiredSession)
+    /** @param {StorageEvent} event */
     const handleStorage = (event) => {
       if (event.key !== 'authToken') return
       const nextToken = event.newValue
@@ -60,6 +65,7 @@ export function AuthProvider({ children }) {
           lastKnownTokenRef.current = null
           setUser(null)
           setSessionError('')
+          setLoading(false)
         } else {
           setSessionError('We could not verify your session. Check your connection and try again.')
         }
@@ -74,6 +80,7 @@ export function AuthProvider({ children }) {
     }
   }, [restoreAttempt])
 
+  /** @type {AuthContextValue['login']} */
   const login = useCallback(({ token, user: authenticatedUser }) => {
     localStorage.setItem('authToken', token)
     lastKnownTokenRef.current = token
