@@ -21,4 +21,6 @@ const noteSchema = new mongoose.Schema(
   { timestamps: true },
 )
 
+noteSchema.index({ user: 1, updatedAt: -1 })
+
 export default mongoose.model('Note', noteSchema)

@@ -3,13 +3,27 @@ import { AlertTriangle } from 'lucide-react'
 
 export default function DeleteNoteDialog({ note, deleting, onCancel, onConfirm }) {
   const dialogRef = useRef(null)
+  const previouslyFocusedRef = useRef(null)
 
   useEffect(() => {
     const dialog = dialogRef.current
     if (!dialog) return
 
-    if (note && !dialog.open) dialog.showModal()
-    if (!note && dialog.open) dialog.close()
+    if (!dialog.open) {
+      previouslyFocusedRef.current = document.activeElement
+      dialog.showModal()
+    }
+
+    return () => {
+      if (dialog.open) dialog.close()
+
+      const previouslyFocused = previouslyFocusedRef.current
+      const fallback = document.querySelector('input[type="search"]')
+        || document.querySelector('.create-note-button')
+      const focusTarget = previouslyFocused?.isConnected ? previouslyFocused : fallback
+      if (focusTarget?.isConnected) focusTarget.focus()
+      previouslyFocusedRef.current = null
+    }
   }, [note])
 
   if (!note) return null

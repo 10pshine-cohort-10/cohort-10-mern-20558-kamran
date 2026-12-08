@@ -81,6 +81,14 @@ export default function Dashboard() {
       setDeleteError('')
       setNoteToDelete(null)
     } catch (requestError) {
+      if (requestError.response?.status === 404) {
+        setNotes((currentNotes) => currentNotes.filter((note) => note._id !== noteToDelete._id))
+        setNotice('Note deleted.')
+        setDeleteError('')
+        setNoteToDelete(null)
+        return
+      }
+
       setDeleteError(requestError.response?.data?.message || 'This note could not be deleted. Please try again.')
       setNoteToDelete(null)
     } finally {

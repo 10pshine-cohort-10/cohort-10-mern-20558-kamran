@@ -8,6 +8,7 @@ export default async function connectDatabase() {
 
   try {
     await mongoose.connect(process.env.MONGODB_URI)
+    // Before rollout to an existing database, resolve duplicate emails so the unique index can be created.
     await User.init()
   } catch (error) {
     error.message = `MongoDB connection failed: ${error.message}`
